@@ -453,7 +453,9 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     private Frequency deriveFilterType() {
-        if (frequency == Frequency.DAILY || !getYearDayList().isEmpty() || !getMonthDayList().isEmpty()) {
+        // BYDAY limits a DAILY, HOURLY, MINUTELY or SECONDLY rule, whatever other parts it has (RFC 5545 §3.3.10)
+        if (frequency == Frequency.DAILY || isSubDaily() || !getYearDayList().isEmpty()
+                || !getMonthDayList().isEmpty()) {
             return Frequency.DAILY;
         } else if (frequency == Frequency.WEEKLY || !getWeekNoList().isEmpty()) {
             return Frequency.WEEKLY;
@@ -1071,7 +1073,9 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     private void initRules() {
-        if (!monthList.isEmpty()) {
+        // In a WEEKLY rule BYDAY expands to days of the week, which may fall in another month than the week's
+        // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
+        if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
             monthRule = new ByMonthRule<>(monthList, frequency, skip);
         }
         if (!weekNoList.isEmpty()) {
@@ -1082,8 +1086,10 @@ public class Recur<T extends Temporal> implements Serializable {
         }
         // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
         // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
-        if (frequency == Frequency.YEARLY && !monthList.isEmpty() && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
-                && monthList.stream().noneMatch(Month::isLeapMonth)) {
+        if ((frequency == Frequency.WEEKLY && !monthList.isEmpty())
+                || (frequency == Frequency.YEARLY && !monthList.isEmpty()
+                && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
+                && monthList.stream().noneMatch(Month::isLeapMonth))) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
         if (!monthDayList.isEmpty()) {
