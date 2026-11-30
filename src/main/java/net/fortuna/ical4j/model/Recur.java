@@ -43,6 +43,7 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.time.ZonedDateTime;
 import java.time.chrono.Chronology;
+import java.time.chrono.IsoChronology;
 import java.time.temporal.*;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -379,7 +380,7 @@ public class Recur<T extends Temporal> implements Serializable {
             } else if (BYYEARDAY.equalsIgnoreCase(token)) {
                 yearDayList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.DAY_OF_YEAR), true);
             } else if (BYWEEKNO.equalsIgnoreCase(token)) {
-                weekNoList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.ALIGNED_WEEK_OF_YEAR), true);
+                weekNoList = new NumberList(nextToken(tokens, token), weekNoRange(chronology), true);
             } else if (BYMONTH.equalsIgnoreCase(token)) {
                 monthList = new MonthList(nextToken(tokens, token), chronology.range(ChronoField.MONTH_OF_YEAR));
             } else if (BYSETPOS.equalsIgnoreCase(token)) {
@@ -763,9 +764,33 @@ public class Recur<T extends Temporal> implements Serializable {
         return dates;
     }
 
+    /**
+     * A sub-daily frequency (HOURLY, MINUTELY, SECONDLY) cannot apply to a DATE seed, as RFC 5545 3.3.10 forbids
+     * BYHOUR, BYMINUTE and BYSECOND with a DATE DTSTART: reject it with the exception the expansion rules throw for
+     * those parts, rather than letting java.time throw UnsupportedTemporalTypeException.
+     */
+    private void requireSupportedSeed(final T seed) {
+        if (calIncField != null && !seed.isSupported(calIncField)) {
+            throw new IllegalArgumentException("Invalid temporal type for this rule");
+        }
+    }
+
+    /**
+     * The range of BYWEEKNO values. A chronology without aligned weeks of the year (such as the Japanese
+     * chronology of a ja-JP-u-ca-japanese default locale, or RSCALE=JAPANESE) uses the ISO range (RFC 5545 3.3.10).
+     */
+    private static ValueRange weekNoRange(final Chronology chronology) {
+        try {
+            return chronology.range(ChronoField.ALIGNED_WEEK_OF_YEAR);
+        } catch (UnsupportedTemporalTypeException e) {
+            return IsoChronology.INSTANCE.range(ChronoField.ALIGNED_WEEK_OF_YEAR);
+        }
+    }
+
     public final Stream<T> getDatesAsStream(final T seed, final Temporal periodStart, final Temporal periodEnd,
                                             int maxCount) {
         initRules();
+        requireSupportedSeed(seed);
         Spliterator<T> spliterator = new RecurDateSpliterator<>(this, seed, periodStart, periodEnd, maxCount);
         return StreamSupport.stream(spliterator, false);
     }
@@ -783,6 +808,7 @@ public class Recur<T extends Temporal> implements Serializable {
      */
     public final @Nullable T getNextDate(final T seed, final T startDate) {
         initRules();
+        requireSupportedSeed(seed);
 
         T candidateSeed = seed;
         long incrementMultiplier = 1;
@@ -1328,7 +1354,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 recur.yearDayList = new NumberList(yearDayList, chronology.range(ChronoField.DAY_OF_YEAR), true);
             }
             if (weekNoList != null) {
-                recur.weekNoList = new NumberList(weekNoList, chronology.range(ChronoField.ALIGNED_WEEK_OF_YEAR), true);
+                recur.weekNoList = new NumberList(weekNoList, weekNoRange(chronology), true);
             }
             if (monthList != null) {
                 recur.monthList = new MonthList(monthList, chronology.range(ChronoField.MONTH_OF_YEAR));

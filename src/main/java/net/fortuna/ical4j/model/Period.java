@@ -201,8 +201,26 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
         this.start = start;
         this.duration = duration;
         //noinspection unchecked
-        this.end = (T) start.plus(duration.getDuration());
+        this.end = (T) plus(start, duration.getDuration());
         this.dateFormat = dateFormat;
+    }
+
+    /**
+     * Adds a duration to a start. A DATE start cannot take a time-based duration (such as DURATION:PT1H on an all-day
+     * occurrence, or RDATE;VALUE=PERIOD:20240101/PT1H): its end is the date the duration reaches, rounded up to a
+     * whole day.
+     */
+    private static Temporal plus(Temporal start, TemporalAmount amount) {
+        if (start instanceof LocalDate && amount instanceof java.time.Duration) {
+            final long seconds = ((java.time.Duration) amount).getSeconds();
+            final long nanos = ((java.time.Duration) amount).getNano();
+            long days = Math.floorDiv(seconds, 86400L);
+            if (Math.floorMod(seconds, 86400L) != 0 || nanos != 0) {
+                days++;
+            }
+            return ((LocalDate) start).plusDays(days);
+        }
+        return start.plus(amount);
     }
 
     /**
