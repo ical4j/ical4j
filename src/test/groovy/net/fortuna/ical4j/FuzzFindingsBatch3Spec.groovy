@@ -199,8 +199,15 @@ END:VCALENDAR
         Period.parse(value).toString() == value
 
         where:
-        value << ['20240101T090000Z/20240101', '20240101T090000Z/20240101T090000', '20240101/20240102',
+        // a DATE end after a DATE-TIME start is rejected by Period.parse (periodlist-date-start-datetime-end)
+        value << ['20240101T090000Z/20240101T090000', '20240101/20240102',
                   '20240101T090000Z/PT1H', '20240101T090000/20240101T100000Z']
+    }
+
+    def 'a period built with a DATE end after a DATE-TIME start can still be written'() {
+        expect:
+        new Period(Instant.parse('2024-01-01T09:00:00Z'), java.time.LocalDate.of(2024, 1, 2)).toString() ==
+                '20240101T090000Z/20240102'
     }
 
     def 'a period list keeps the form of each period'() {
