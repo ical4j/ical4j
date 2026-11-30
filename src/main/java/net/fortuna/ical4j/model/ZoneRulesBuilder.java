@@ -43,6 +43,9 @@ public class ZoneRulesBuilder {
         return this;
     }
 
+    /**
+     * Build the transitions between successive standard offsets in onset order.
+     */
     private List<ZoneOffsetTransition> buildStandardOffsetTransitions(SortedMap<Instant, ZoneOffset> standardOffsets,
                                                                       ZoneOffset initialOffset) {
         List<ZoneOffsetTransition> transitions = new ArrayList<>();
@@ -151,7 +154,7 @@ public class ZoneRulesBuilder {
                     rdateOnsets.filter(d -> !d.isBefore(startDate)).forEach(d -> {
                         if (!d.isAfter(rangeEnd)) {
                             onsets.add(d);
-                        } else if (recordStandardOffset) {
+                        } else if (recordStandardOffset && !wallOffsetChanges) {
                             // An explicit future standard-offset designation need not move the wall clock.
                             standardOffsets.put(d.toInstant(offset), next);
                         }

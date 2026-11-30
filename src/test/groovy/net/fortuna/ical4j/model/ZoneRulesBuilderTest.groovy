@@ -146,6 +146,7 @@ DTSTART:20000101T030000
 TZOFFSETFROM:+0200
 TZOFFSETTO:+0100
 RRULE:FREQ=YEARLY;UNTIL=20020101T010000Z
+RDATE:20991001T030000
 END:STANDARD
 BEGIN:STANDARD
 DTSTART:20010601T030000
@@ -169,6 +170,12 @@ END:VCALENDAR'''))
         rules.isDaylightSavings(Instant.parse('2099-05-31T23:59:59Z'))
         !rules.isDaylightSavings(Instant.parse('2099-06-01T00:00:00Z'))
         rules.getOffset(Instant.parse('2099-06-01T00:00:00Z')) == ZoneOffset.ofHours(2)
+
+        and: 'a future RDATE outside the wall transition history cannot introduce daylight saving on its own'
+        def october = Instant.parse('2099-10-01T01:00:00Z')
+        rules.getOffset(october) == ZoneOffset.ofHours(2)
+        rules.getStandardOffset(october) == ZoneOffset.ofHours(2)
+        !rules.isDaylightSavings(october)
     }
 
     def 'build DST transitions from non-recurring (single date-time) observances'() {
