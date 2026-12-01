@@ -178,12 +178,12 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
             recurrenceSet.removeIf(r -> exceptionDates.stream()
                     .anyMatch(date -> TemporalComparator.INSTANCE.compare(r.getStart(), date) == 0));
 
-            // subtract exception rules..
-            List<Period<T>> exceptionRuleDates = exceptionRules.stream().map(rrule ->
+            // subtract exception rules, matching occurrence starts as for exception dates..
+            List<T> exceptionRuleDates = exceptionRules.stream().map(rrule ->
                             rrule.getDates(startDate, startMinusDuration, bounds.getEnd()))
-                    .flatMap(List<T>::stream).map(date -> new Period<>(date, effectiveDuration))
-                    .collect(Collectors.toList());
-            recurrenceSet.removeIf(exceptionRuleDates::contains);
+                    .flatMap(List<T>::stream).collect(Collectors.toList());
+            recurrenceSet.removeIf(r -> exceptionRuleDates.stream()
+                    .anyMatch(date -> TemporalComparator.INSTANCE.compare(r.getStart(), date) == 0));
 
             return recurrenceSet;
         }
