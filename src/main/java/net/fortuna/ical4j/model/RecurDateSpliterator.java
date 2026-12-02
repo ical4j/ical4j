@@ -59,7 +59,11 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
 
     private @Nullable Iterator<T> candidates = null;
 
-    private final HashSet<T> invalidCandidates = new HashSet<>();
+    /**
+     * The distinct occurrences from the seed, counted against COUNT. Periods may repeat a candidate, which is one
+     * occurrence and is returned once.
+     */
+    private final HashSet<T> occurrences = new HashSet<>();
 
     private int noCandidateIncrementCount = 0;
 
@@ -157,11 +161,9 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
             // iterate current candidate list..
             lastCandidate = Objects.requireNonNull(candidates).next();
             // don't count candidates that occur before the seed date..
-            if (!TemporalAdapter.isBefore(lastCandidate, seed)) {
-                // candidates exclusive of periodEnd..
-                if (TemporalAdapter.isBefore(lastCandidate, periodStart) || TemporalAdapter.isAfter(lastCandidate, periodEnd)) {
-                    invalidCandidates.add(lastCandidate);
-                } else if (!TemporalAdapter.isBefore(lastCandidate, periodStart) && !TemporalAdapter.isAfter(lastCandidate, periodEnd)
+            if (!TemporalAdapter.isBefore(lastCandidate, seed) && (!recur.hasCount() || occurrences.add(lastCandidate))) {
+                // candidates outside the period are only counted..
+                if (!TemporalAdapter.isBefore(lastCandidate, periodStart) && !TemporalAdapter.isAfter(lastCandidate, periodEnd)
                         && (recur.getUntil() == null || !TemporalAdapter.isAfter(lastCandidate, recur.getUntil()))) {
 
                     generatedCount++;
@@ -178,7 +180,7 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
             advance = false;
         } else if (periodEnd != null && candidate != null && TemporalAdapter.isAfter(candidate, periodEnd)) {
             advance = false;
-        } else if (recur.hasCount() && (generatedCount + invalidCandidates.size()) >= recur.getCount()) {
+        } else if (recur.hasCount() && occurrences.size() >= recur.getCount()) {
             advance = false;
         }
         return advance;

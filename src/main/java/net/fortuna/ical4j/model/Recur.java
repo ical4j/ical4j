@@ -320,6 +320,7 @@ public class Recur<T extends Temporal> implements Serializable {
     private transient @Nullable ByMonthRule<T> monthRule;
     private transient @Nullable ByWeekNoRule<T> weekNoRule;
     private transient @Nullable ByYearDayRule<T> yearDayRule;
+    private transient @Nullable ByMonthRule<T> monthLimitRule;
     private transient @Nullable ByMonthDayRule<T> monthDayRule;
     private transient @Nullable ByDayRule<T> dayRule;
     private transient @Nullable ByHourRule<T> hourRule;
@@ -821,7 +822,8 @@ public class Recur<T extends Temporal> implements Serializable {
             }
         }
 
-        int invalidCandidateCount = 0;
+        // COUNT applies to distinct occurrences, as in RecurDateSpliterator: periods may repeat a candidate.
+        final Set<T> occurrences = new HashSet<>();
         int noCandidateIncrementCount = 0;
         T candidate = candidateSeed;
 
@@ -830,7 +832,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 break;
             }
 
-            if (hasCount() && invalidCandidateCount >= getCount()) {
+            if (hasCount() && occurrences.size() >= getCount()) {
                 break;
             }
 
@@ -841,12 +843,12 @@ public class Recur<T extends Temporal> implements Serializable {
                 for (T candidate1 : candidates) {
                     candidate = candidate1;
                     // don't count candidates that occur before the seed date..
-                    if (!TemporalAdapter.isBefore(candidate, seed)) {
+                    if (!TemporalAdapter.isBefore(candidate, seed) && (!hasCount() || occurrences.add(candidate))) {
                         // Candidate must be after startDate because
                         // we want the NEXT occurrence
                         if (!TemporalAdapter.isAfter(candidate, startDate)) {
-                            invalidCandidateCount++;
-                        } else if (hasCount() && invalidCandidateCount >= getCount()) {
+                            continue;
+                        } else if (hasCount() && occurrences.size() > getCount()) {
                             break;
                         } else if (!(getUntil() != null && TemporalAdapter.isAfter(candidate, getUntil()))) {
                             return candidate;
@@ -882,7 +884,9 @@ public class Recur<T extends Temporal> implements Serializable {
      * <p>For a {@link ZonedDateTime} seed, a candidate whose local date-time falls in a daylight-saving overlap
      * (the hour that occurs twice when clocks go back) is resolved to the earlier offset, i.e. the offset in force
      * before the transition, as required by RFC 5545 §3.3.5. This is applied here, once, because every candidate
-     * produced by the frequency increment and the BY* rules passes through this method.</p>
+     * produced by the frequency increment and the BY* rules passes through this method. It is not applied to an
+     * HOURLY, MINUTELY or SECONDLY rule, whose increments are elapsed time rather than a local time named by the
+     * rule, so the second instance of a repeated hour is a separate occurrence.</p>
      *
      * @param date  the seed date
      * @return a List of Temporal of the same type as the seed date
@@ -972,6 +976,10 @@ public class Recur<T extends Temporal> implements Serializable {
             }
         }
 
+        if (monthLimitRule != null) {
+            dates = monthLimitRule.apply(dates);
+        }
+
         // Overlapping selectors must not shift BYSETPOS positions or consume COUNT twice.
         dates = distinctCandidates(dates);
         if (setPosRule != null) {
@@ -982,7 +990,8 @@ public class Recur<T extends Temporal> implements Serializable {
                 log.debug("Dates after SETPOS processing: " + dates);
             }
         }
-        if (rootSeed instanceof ZonedDateTime) {
+        // A sub-daily increment adds elapsed time, so both instances of a repeated hour are distinct occurrences.
+        if (rootSeed instanceof ZonedDateTime && !isSubDaily()) {
             dates = dates.stream().map(Recur::withEarlierOffsetAtOverlap).collect(Collectors.toList());
         }
         dates.sort(CANDIDATE_SORTER);
@@ -995,6 +1004,10 @@ public class Recur<T extends Temporal> implements Serializable {
      * adjusted, so a candidate derived from a seed carrying the post-transition offset would otherwise resolve to
      * the later occurrence (issue #716).
      */
+    private boolean isSubDaily() {
+        return frequency == Frequency.HOURLY || frequency == Frequency.MINUTELY || frequency == Frequency.SECONDLY;
+    }
+
     @SuppressWarnings("unchecked")
     private static <T extends Temporal> T withEarlierOffsetAtOverlap(final T candidate) {
         if (candidate instanceof ZonedDateTime) {
@@ -1048,6 +1061,12 @@ public class Recur<T extends Temporal> implements Serializable {
         }
         if (!yearDayList.isEmpty()) {
             yearDayRule = new ByYearDayRule<T>(yearDayList, frequency);
+        }
+        // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
+        // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
+        if (frequency == Frequency.YEARLY && !monthList.isEmpty() && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
+                && monthList.stream().noneMatch(Month::isLeapMonth)) {
+            monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
         if (!monthDayList.isEmpty()) {
             monthDayRule = new ByMonthDayRule<>(monthDayList, frequency, skip);
