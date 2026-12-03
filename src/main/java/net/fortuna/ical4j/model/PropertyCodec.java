@@ -37,8 +37,16 @@ public class PropertyCodec implements StringEncoder, StringDecoder {
     @Override
     public String decode(String source) throws DecoderException {
         if (source != null) {
-            return ENCODED_EX.matcher(source).replaceAll(m -> "n".equalsIgnoreCase(m.group(1))
-                    ? "\n" : Matcher.quoteReplacement(m.group(1)));
+            // note: Matcher.replaceAll(Function) and the StringBuilder variants of appendReplacement are Java 9+
+            // and not available on Android < 9, so use the Java 8 StringBuffer API..
+            Matcher m = ENCODED_EX.matcher(source);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                m.appendReplacement(sb, "n".equalsIgnoreCase(m.group(1))
+                        ? "\n" : Matcher.quoteReplacement(m.group(1)));
+            }
+            m.appendTail(sb);
+            return sb.toString();
         } else {
             throw new DecoderException("Input cannot be null");
         }

@@ -51,16 +51,26 @@ public class ParameterCodec implements StringEncoder, StringDecoder {
 
             // decode in a single left-to-right pass, so that the caret of an encoded caret (^^) is never
             // the start of another escape sequence (RFC 6868 section 3)..
-            return ENCODED_EX.matcher(value).replaceAll(m -> {
+            // note: Matcher.replaceAll(Function) and the StringBuilder variants of appendReplacement are Java 9+
+            // and not available on Android < 9, so use the Java 8 StringBuffer API..
+            Matcher m = ENCODED_EX.matcher(value);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                String replacement;
                 switch (m.group(1)) {
                     case "n":
-                        return "\n";
+                        replacement = "\n";
+                        break;
                     case "'":
-                        return "\"";
+                        replacement = "\"";
+                        break;
                     default:
-                        return Matcher.quoteReplacement("^");
+                        replacement = Matcher.quoteReplacement("^");
                 }
-            });
+                m.appendReplacement(sb, replacement);
+            }
+            m.appendTail(sb);
+            return sb.toString();
         } else {
             throw new DecoderException("Input cannot be null");
         }
