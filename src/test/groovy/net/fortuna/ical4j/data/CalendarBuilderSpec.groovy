@@ -76,8 +76,10 @@ class CalendarBuilderSpec extends Specification {
         then: 'the outcome matches the documented behaviour for this configuration'
         // Failure modes:
         //  - Without relaxed unfolding the LF-only line endings aren't recognised
-        //    as folded continuation lines, so the parameter parser trips on the
-        //    embedded LF (decimal 10) where it expects `=` (61).
+        //    as folded continuation lines. Strict parsing then stops the parameter
+        //    value at the embedded LF (decimal 10) and reports the content line as
+        //    missing its `:` (58) value separator; relaxed parsing reads the LF as
+        //    part of the value and trips on the next LF where it expects `=` (61).
         //  - With relaxed unfolding but strict parsing, the parameters reassemble
         //    correctly but `X-TITLE=Hauptstraße 1-5\; 4041 Linz` embeds an
         //    escaped semicolon. RFC 5545 doesn't permit `;` in parameter values,
@@ -89,15 +91,15 @@ class CalendarBuilderSpec extends Specification {
             assert calendar != null
         } else {
             assert failure != null
-            assert failure.message.contains("Expected [61], read [${unexpectedByte}]")
+            assert failure.message.contains("Expected [${expectedByte}], read [${unexpectedByte}]")
         }
 
         where:
-        label                         | relaxedUnfolding | relaxedParsing || succeeds | unexpectedByte
-        'strict'                      | false            | false          || false    | 10
-        'relaxed parsing only'        | false            | true           || false    | 10
-        'relaxed unfolding only'      | true             | false          || false    | 59
-        'relaxed unfolding + parsing' | true             | true           || true     | -1
+        label                         | relaxedUnfolding | relaxedParsing || succeeds | expectedByte | unexpectedByte
+        'strict'                      | false            | false          || false    | 58           | 10
+        'relaxed parsing only'        | false            | true           || false    | 61           | 10
+        'relaxed unfolding only'      | true             | false          || false    | 61           | 59
+        'relaxed unfolding + parsing' | true             | true           || true     | -1           | -1
     }
 
     def 'test parsing fidelity'() {

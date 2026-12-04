@@ -322,6 +322,18 @@ public class CalendarParserImpl implements CalendarParser {
             while (nextToken(tokeniser, in) == ';') {
                 paramParser.parse(tokeniser, in, handler);
             }
+            // a content line carries the ":" value separator before its line break (RFC 5545 section 3.1).
+            // Letting the value parser read on from here would take the name of the property on the next
+            // line into this property's value, and that property would never be reported..
+            if (tokeniser.ttype == StreamTokenizer.TT_EOL) {
+                if (!absorbWhitespaceEnabled) {
+                    throw new ParserException(MessageFormat.format(UNEXPECTED_TOKEN_MESSAGE, (int) ':',
+                            tokeniser.ttype), getLineNumber(tokeniser, in));
+                }
+                // relaxed parsing keeps the calendar: push the line break back so the value is empty and
+                // the next line is still read as a content line of its own..
+                tokeniser.pushBack();
+            }
         }
     }
 
@@ -404,7 +416,9 @@ public class CalendarParserImpl implements CalendarParser {
                 nextToken = nextToken(tokeniser, in);
 
                 while (nextToken != ';' && nextToken != ':' && nextToken != ','
-                        || isEscapedSemicolon(nextToken, paramValue)) {
+                        && nextToken != StreamTokenizer.TT_EOL
+                        || isEscapedSemicolon(nextToken, paramValue)
+                        || isLineBreakInValue(nextToken)) {
 
                     appendToken(tokeniser, paramValue);
                     nextToken = nextToken(tokeniser, in);
@@ -432,6 +446,14 @@ public class CalendarParserImpl implements CalendarParser {
             return absorbWhitespaceEnabled && token == ';'
                     && paramValue.length() > 0
                     && paramValue.charAt(paramValue.length() - 1) == '\\';
+        }
+
+        // A content line ends at CRLF (RFC 5545 section 3.1), so an unquoted param-value ends there
+        // too: reading on would take in the name of the property on the next line and that property
+        // would never be reported. Writers that emit a raw line break inside a parameter value are
+        // accommodated under relaxed parsing only, where the value continues as it always has.
+        private boolean isLineBreakInValue(int token) {
+            return absorbWhitespaceEnabled && token == StreamTokenizer.TT_EOL;
         }
     }
 
