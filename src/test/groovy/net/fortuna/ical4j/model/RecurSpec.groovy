@@ -604,6 +604,28 @@ class RecurSpec extends Specification {
         'FREQ=SECONDLY;INTERVAL=60'    | '16010101T000000' | 1
     }
 
+    def 'test getnextdate with seed far before the start date: #rule'() {
+        given: 'a recurrence rule'
+        Recur<LocalDateTime> recur = new Recur<>(rule)
+
+        when: 'the next date is requested decades after the seed'
+        // run on a pool thread, as a regression walks every interval from the seed and doesn't respond to interrupts
+        def next = CompletableFuture.supplyAsync {
+            recur.getNextDate((LocalDateTime) TemporalAdapter.parse(seed).temporal,
+                    (LocalDateTime) TemporalAdapter.parse('20260101T000000').temporal)
+        }.get(5, TimeUnit.SECONDS)
+
+        then: 'result matches expected'
+        next == TemporalAdapter.parse(expected).temporal
+
+        where:
+        rule                           | seed              | expected
+        'FREQ=SECONDLY'                | '19500101T000000' | '20260101T000001'
+        'FREQ=SECONDLY;INTERVAL=60'    | '16010101T000000' | '20260101T000100'
+        'FREQ=MINUTELY;BYSECOND=30'    | '19500101T000000' | '20260101T000030'
+        'FREQ=SECONDLY'                | '20260101T000000' | '20260101T000001'
+    }
+
     def 'test getdates with a non-positive COUNT skips ahead to the period: #rule'() {
         given: 'a recurrence rule'
         Recur<ZonedDateTime> recur = new Recur<>(rule)

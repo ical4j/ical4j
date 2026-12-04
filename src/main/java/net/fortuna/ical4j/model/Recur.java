@@ -817,8 +817,26 @@ public class Recur<T extends Temporal> implements Serializable {
         // optimize the start time for selecting candidates
         // (only applicable where a COUNT is not specified)
         if (!hasCount()) {
-            while (TemporalAdapter.isBefore(candidateSeed, startDate.minus(Math.max(getInterval(), 1), calIncField))) {
-                candidateSeed = increment(seed, incrementMultiplier++);
+            // stepping one interval at a time is linear in the distance from the seed to the start date, so
+            // search exponentially then binary search, as RecurDateSpliterator does (#849)..
+            final Temporal searchStart = startDate.minus(Math.max(getInterval(), 1), calIncField);
+            if (TemporalAdapter.isBefore(seed, searchStart)) {
+                long high = 1;
+                while (TemporalAdapter.isBefore(increment(seed, high), searchStart)) {
+                    high *= 2;
+                }
+                // the first increment not before searchStart is in (high / 2, high]..
+                long low = high / 2 + 1;
+                while (low < high) {
+                    final long mid = low + (high - low) / 2;
+                    if (TemporalAdapter.isBefore(increment(seed, mid), searchStart)) {
+                        low = mid + 1;
+                    } else {
+                        high = mid;
+                    }
+                }
+                candidateSeed = increment(seed, low);
+                incrementMultiplier = low + 1;
             }
         }
 
