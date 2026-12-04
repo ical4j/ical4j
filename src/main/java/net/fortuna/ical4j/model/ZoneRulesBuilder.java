@@ -255,7 +255,58 @@ public class ZoneRulesBuilder {
         }
         //  Note the order of the list is significant!
         transitionRules.sort(Comparator.comparing(ZoneOffsetTransitionRule::getMonth));
+        if (!isCycle(transitionRules) && !hasRecurringCounterpart(transitionRules, observances, now)) {
+            // Each yearly rule takes over from the previous one, so a lone rule (or rules that don't hand over
+            // to each other) would apply its TZOFFSETFROM before every onset, contradicting the observance in
+            // force. Without rules the offset of the last explicit transition stays in force.
+            LOG.debug("Observance RRULEs do not form a yearly cycle of offsets; no future transition rules are "
+                    + "built: {}", transitionRules);
+            return new ArrayList<>();
+        }
         return transitionRules;
+    }
+
+    /**
+     * Decides whether a lone transition rule is half of a yearly cycle whose other half recurs but cannot be
+     * expressed as a rule (such as an RRULE with BYYEARDAY and no BYMONTH): another observance still recurs and
+     * changes to the offset the rule changes from. The lone rule then approximates the cycle better than no rule.
+     */
+    private static boolean hasRecurringCounterpart(List<ZoneOffsetTransitionRule> transitionRules,
+                                                   List<Observance> observances, Instant now) {
+        if (transitionRules.size() != 1) {
+            return false;
+        }
+        var rule = transitionRules.get(0);
+        return observances.stream().anyMatch(obs -> {
+            Optional<RRule<?>> rrule = obs.getProperty(Property.RRULE);
+            Optional<TzOffsetTo> offsetTo = obs.getProperty(Property.TZOFFSETTO);
+            if (rrule.isEmpty() || offsetTo.isEmpty() || producesTransitionRule(obs)) {
+                return false;
+            }
+            Temporal until = rrule.get().getRecur().getUntil();
+            return (until == null || TemporalComparator.INSTANCE.compare(now, until) <= 0)
+                    && offsetTo.get().getOffset().equals(rule.getOffsetBefore());
+        });
+    }
+
+    /**
+     * Decides whether yearly transition rules, in month order, form a cycle: each rule changes from the offset
+     * that the previous rule (wrapping around the year) changes to.
+     */
+    private static boolean isCycle(List<ZoneOffsetTransitionRule> transitionRules) {
+        if (transitionRules.isEmpty()) {
+            return true;
+        }
+        if (transitionRules.size() < 2) {
+            return false;
+        }
+        for (int i = 0; i < transitionRules.size(); i++) {
+            var previous = transitionRules.get((i + transitionRules.size() - 1) % transitionRules.size());
+            if (!transitionRules.get(i).getOffsetBefore().equals(previous.getOffsetAfter())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -361,8 +412,14 @@ public class ZoneRulesBuilder {
 
         // if no standard time use daylight time..
         if (currentStandard == null) {
-            currentStandard = Objects.requireNonNull(currentDaylight,
-                    "VTIMEZONE has no observance applicable to the current time");
+            currentStandard = currentDaylight;
+        }
+        // if every observance starts in the future, the earliest is the first in force..
+        if (currentStandard == null) {
+            currentStandard = timeZone.getObservances().stream()
+                    .min(Comparator.comparing(obs -> obs.<DtStart<?>>getRequiredProperty(Property.DTSTART).getDate(),
+                            TemporalComparator.INSTANCE))
+                    .orElseThrow(() -> new IllegalArgumentException("VTIMEZONE has no observances"));
         }
 
         TzOffsetFrom offsetFrom = currentStandard.getRequiredProperty(Property.TZOFFSETFROM);
@@ -377,6 +434,16 @@ public class ZoneRulesBuilder {
         Collections.sort(offsetTransitions);
         ZoneOffset initialStandardOffset = standardOffsets.isEmpty()
                 ? standardOffset : standardOffsets.firstEntry().getValue();
+        if (!offsetTransitions.isEmpty()) {
+            // Before the first transition the offset is the one it changes from (usually local mean time), and
+            // the standard offset is that wall offset until the first standard offset takes effect.
+            var first = offsetTransitions.get(0);
+            wallOffset = first.getOffsetBefore();
+            if (standardOffsets.isEmpty() || first.getInstant().isBefore(standardOffsets.firstKey())) {
+                standardOffsets.put(first.getInstant(), initialStandardOffset);
+            }
+            initialStandardOffset = wallOffset;
+        }
         List<ZoneOffsetTransition> standardOffsetTransitions =
                 buildStandardOffsetTransitions(standardOffsets, initialStandardOffset);
 
