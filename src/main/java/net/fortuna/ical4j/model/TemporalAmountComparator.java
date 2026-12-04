@@ -46,13 +46,9 @@ public class TemporalAmountComparator implements Comparator<TemporalAmount> {
             else {
                 result = p1.getDays() - p2.getDays();
             }
-            // invert sense of all tests if both durations are negative
-            if (p1.isNegative()) {
-                return -result;
-            }
-            else {
-                return result;
-            }
+            // Period#getYears()/getMonths()/getDays() are already signed, so the
+            // differences above order negative periods correctly without inversion.
+            return result;
         } else {
             result =  Duration.from(o1).compareTo(Duration.from(o2));
         }
