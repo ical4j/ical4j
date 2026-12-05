@@ -45,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.zone.ZoneRules;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Properties;
@@ -296,10 +297,23 @@ public class TimeZoneRegistryImpl implements TimeZoneRegistry {
 
     /**
      * {@inheritDoc}
+     * <p>
+     * The zone rules built from the cleared definitions go too, and their zone ids return to the pool shared
+     * by every registry in the JVM. A TZID that resolved to a definition registered here resolves through
+     * {@link TimeZoneRegistry#getGlobalZoneId(String)} again, as it would in a registry that never held one.
      */
     @Override
     public final void clear() {
         timezones.clear();
+        synchronized (zoneIds) {
+            var pool = ZoneRulesProviderImpl.getInstance().map(ZoneRulesProviderImpl::getZoneIdPool);
+            for (String globalId : new ArrayList<>(zoneIds.keySet())) {
+                // zone id first, so that a concurrent getZoneId never returns an id without rules..
+                zoneIds.remove(globalId);
+                zoneRules.remove(globalId);
+                pool.ifPresent(p -> p.release(globalId));
+            }
+        }
     }
 
     /**
