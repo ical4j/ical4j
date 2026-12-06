@@ -187,22 +187,21 @@ public class Attach extends Property {
     }
 
     /**
-     * Returns the binary data as a byte array. If the binary data is backed by
-     * an array, it returns that array directly. Otherwise, it creates a new
-     * byte array and copies the data from the ByteBuffer.
+     * Returns the binary data as a byte array. The array holds the bytes remaining in the backing
+     * {@link ByteBuffer}, and only those: a buffer may be a window onto a larger array, and the bytes
+     * outside the window are not part of the attachment. The buffer's position is left unchanged, so
+     * repeated calls return the same data.
      *
      * @return byte array containing the binary data, or null if no binary data is set
      */
     public byte @Nullable [] getBinaryData() {
         if (binary != null) {
-            if (binary.hasArray()) {
-                return binary.array();
-            } else {
-                byte[] data = new byte[binary.remaining()];
-                binary.get(data);
-                binary.rewind(); // Reset position to the beginning after reading
-                return data;
-            }
+            // read through a duplicate: the buffer is shared with whoever set it (and with any other
+            // thread reading the property), so its position must not move..
+            final var data = binary.duplicate();
+            final byte[] bytes = new byte[data.remaining()];
+            data.get(bytes);
+            return bytes;
         }
         return null;
     }
