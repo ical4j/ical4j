@@ -70,6 +70,15 @@ public class ParameterBuilder extends AbstractContentBuilder {
     }
 
     /**
+     * Whether a parameter's value is a list of cal-addresses, whose quotes separate an address containing a comma
+     * from the list delimiter.
+     */
+    private static boolean isAddressList(String name) {
+        return Parameter.DELEGATED_FROM.equalsIgnoreCase(name) || Parameter.DELEGATED_TO.equalsIgnoreCase(name)
+                || Parameter.MEMBER.equalsIgnoreCase(name);
+    }
+
+    /**
      * @return a new parameter instance
      */
     @SuppressWarnings("NullAway") // a null value is used by filters to test for a parameter's existence
@@ -77,7 +86,8 @@ public class ParameterBuilder extends AbstractContentBuilder {
         Parameter parameter = null;
         String decodedValue;
         try {
-            decodedValue = ParameterCodec.INSTANCE.decode(value);
+            decodedValue = isAddressList(name) ? ParameterCodec.INSTANCE.decodeList(value)
+                    : ParameterCodec.INSTANCE.decode(value);
         } catch (DecoderException e) {
             decodedValue = value;
         }

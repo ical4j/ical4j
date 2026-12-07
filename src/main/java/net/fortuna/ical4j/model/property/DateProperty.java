@@ -231,6 +231,12 @@ public abstract class DateProperty<T extends Temporal> extends Property {
                     throw dtpe;
                 }
             }
+            // VALUE=DATE-TIME requires the time (RFC 5545 section 3.3.5)..
+            if (tzId.isEmpty() && !CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING)
+                    && Optional.of(Value.DATE_TIME).equals(getParameter(VALUE))
+                    && !TemporalAdapter.isDateTimePrecision(parsed.getTemporal())) {
+                throw new DateTimeParseException("Value does not match " + Value.DATE_TIME, value, 0);
+            }
             if (this instanceof UtcProperty) {
                 parsed = coerceToInstant(parsed);
             }
@@ -281,12 +287,17 @@ public abstract class DateProperty<T extends Temporal> extends Property {
                 return date.getValueString();
             }
         }
-        if (zoneId != null) {
-            return date.toString(zoneId);
-        } else if (this instanceof UtcProperty) {
-            return date.toString(ZoneOffset.UTC);
-        } else {
-            return Strings.valueOf(date);
+        try {
+            if (zoneId != null) {
+                return date.toString(zoneId);
+            } else if (this instanceof UtcProperty) {
+                return date.toString(ZoneOffset.UTC);
+            } else {
+                return Strings.valueOf(date);
+            }
+        } catch (DateTimeException e) {
+            // a value that is not valid for its TZID (parsed leniently): emit it as parsed, as above
+            return date.getValueString();
         }
     }
 
@@ -357,6 +368,25 @@ public abstract class DateProperty<T extends Temporal> extends Property {
     }
 
     /**
+     * Whether a value has the precision its VALUE parameter, if any, specifies (RFC 5545 section 3.2.20).
+     */
+    private boolean matchesValueType(Temporal temporal) {
+        Optional<Value> valueType = getParameter(VALUE);
+        if (valueType.isEmpty()) {
+            return true;
+        }
+        boolean dateTime = TemporalAdapter.isDateTimePrecision(temporal);
+        return !(Value.DATE_TIME.equals(valueType.get()) && !dateTime || Value.DATE.equals(valueType.get()) && dateTime);
+    }
+
+    /**
+     * Whether the value text is UTC, without resolving the TZID: a UTC value ignores its TZID.
+     */
+    private boolean isUtcValue() {
+        return date != null && date.getValueString().endsWith("Z");
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -364,13 +394,31 @@ public abstract class DateProperty<T extends Temporal> extends Property {
         ValidationResult result = new DatePropertyValidator<>().validate(this);
         // A TZID that resolves to no known zone is a structural error and is reported here, even though
         // value access (getValue/getDate) tolerates it as a floating value under relaxed validation.
+        // Resolving the value resolves the TZID, so the zone is checked first, without resolving the value.
         Optional<TzId> tzId = getParameter(Parameter.TZID);
-        if (tzId.isPresent() && shouldApplyTimezone()) {
+        if (tzId.isPresent() && !Optional.of(Value.DATE).equals(getParameter(VALUE))) {
             try {
                 tzId.get().toZoneId(timeZoneRegistry);
             } catch (DateTimeException e) {
-                result.getEntries().add(new ValidationEntry("Unresolvable TZID [" + tzId.get().getValue() + "]",
-                        ValidationEntry.Severity.ERROR, getName()));
+                if (!isUtcValue()) {
+                    result.getEntries().add(new ValidationEntry("Unresolvable TZID [" + tzId.get().getValue() + "]",
+                            ValidationEntry.Severity.ERROR, getName()));
+                    return result;
+                }
+            }
+        }
+        if (date != null) {
+            try {
+                if (!matchesValueType(date.getTemporal())) {
+                    // a value accepted by relaxed parsing
+                    result.getEntries().add(new ValidationEntry(getName() + " value [" + date.getValueString()
+                            + "] does not match " + getRequiredParameter(VALUE), ValidationEntry.Severity.ERROR,
+                            getName()));
+                }
+            } catch (DateTimeException e) {
+                // a value that is not valid for its TZID, accepted by relaxed parsing
+                result.getEntries().add(new ValidationEntry("Invalid " + getName() + " value [" + date.getValueString()
+                        + "]", ValidationEntry.Severity.ERROR, getName()));
             }
         }
         return result;

@@ -42,6 +42,7 @@ import net.fortuna.ical4j.util.Uris;
 import net.fortuna.ical4j.validate.ValidationException;
 import net.fortuna.ical4j.validate.ValidationResult;
 import net.fortuna.ical4j.validate.property.DescriptivePropertyValidators;
+import org.apache.commons.codec.BinaryDecoder;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.EncoderException;
 import org.jspecify.annotations.Nullable;
@@ -274,24 +275,36 @@ public class Attach extends Property {
         // binary..
         Optional<Encoding> encoding = getParameter(Parameter.ENCODING);
         if (encoding.isPresent()) {
-            // binary = Base64.decode(aValue);
+            final BinaryDecoder decoder;
             try {
-                final var decoder = DecoderFactory.getInstance().createBinaryDecoder(encoding.get());
+                decoder = DecoderFactory.getInstance().createBinaryDecoder(encoding.get());
+            } catch (UnsupportedEncodingException uee) {
+                // 8BIT (RFC 5545 section 3.2.7) and other encodings without a binary decoder leave the value as
+                // it is, so it is a URI, as without an encoding..
+                LOG.debug("No binary decoder for encoding [{}], reading the value as a URI", encoding.get());
+                parseUri(aValue);
+                return;
+            }
+            try {
                 byte[] decodedBytes = decoder.decode(aValue.getBytes(StandardCharsets.UTF_8));
                 binary = buffer(decodedBytes);
-            } catch (UnsupportedEncodingException uee) {
-                LOG.error("Error encoding binary data", uee);
+                uri = null;
             } catch (DecoderException de) {
-                LOG.error("Error decoding binary data", de);
+                throw new IllegalArgumentException("Invalid " + encoding.get().getValue() + " value", de);
             }
         }
         // assume URI..
         else {
-            try {
-                uri = Uris.create(aValue);
-            } catch (URISyntaxException e) {
-                throw new IllegalArgumentException(e);
-            }
+            parseUri(aValue);
+        }
+    }
+
+    private void parseUri(final String aValue) {
+        try {
+            uri = Uris.create(aValue);
+            binary = null;
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(e);
         }
     }
 

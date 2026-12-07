@@ -286,6 +286,7 @@ public class TemporalAdapter<T extends Temporal> implements Serializable {
      * @throws DateTimeParseException if the string cannot be parsed
      */
     public static TemporalAdapter<ZonedDateTime> parse(String value, TzId tzId) {
+        requireDateTimeSyntax(value);
         return new TemporalAdapter<>(value, tzId);
     }
 
@@ -297,7 +298,22 @@ public class TemporalAdapter<T extends Temporal> implements Serializable {
      * @return
      */
     public static TemporalAdapter<ZonedDateTime> parse(String value, TzId tzId, @Nullable TimeZoneRegistry timeZoneRegistry) {
+        requireDateTimeSyntax(value);
         return new TemporalAdapter<>(value, tzId, timeZoneRegistry);
+    }
+
+    /**
+     * The zone of a value with a TZID is resolved lazily, but unless parsing is relaxed its syntax is checked now,
+     * so a value that is neither a date nor a date-time fails when it is parsed rather than when it is first used.
+     * A date with a TZID is accepted here, as some producers write one (e.g. all-day events from Google Calendar).
+     *
+     * @param value a string representing a floating temporal value
+     * @throws DateTimeParseException if the string cannot be parsed
+     */
+    private static void requireDateTimeSyntax(String value) {
+        if (!CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING)) {
+            CalendarDateFormat.DEFAULT_PARSE_FORMAT.parse(value);
+        }
     }
 
     /**
