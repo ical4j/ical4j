@@ -80,8 +80,13 @@ public class PropertyBuilder extends AbstractContentBuilder {
     }
 
     public PropertyBuilder value(String value) {
-        // remove any trailing whitespace
-        this.value = value.trim();
+        // remove any trailing whitespace (and control characters, as String#trim did). Leading whitespace belongs to
+        // a TEXT value (RFC 5545 section 3.3.11), so it is only removed for other value types, in build()..
+        int end = value.length();
+        while (end > 0 && value.charAt(end - 1) <= ' ') {
+            end--;
+        }
+        this.value = value.substring(0, end);
         return this;
     }
 
@@ -107,24 +112,28 @@ public class PropertyBuilder extends AbstractContentBuilder {
             parameters.removeIf(p -> "UTC".equals(p.getValue()));
         }
 
+        // leading whitespace is removed for parsing typed values (dates, URIs, numbers..), and restored below
+        // for a TEXT value..
+        final var trimmedValue = value.trim();
+
         Property property = null;
 
         for (PropertyFactory<?> factory : factories) {
             if (factory.supports(name)) {
-                property = factory.createProperty(new ParameterList(parameters), value);
+                property = factory.createProperty(new ParameterList(parameters), trimmedValue);
                 if (property instanceof DateProperty) {
                     DateProperty<?> dateProp = (DateProperty<?>) property;
                     // don't set timezone on UTC-formatted properties..
                     if (!(dateProp instanceof UtcProperty)) {
                         dateProp.setTimeZoneRegistry(timeZoneRegistry);
                         dateProp.setDefaultTimeZone(defaultTimeZone);
-                        property.setValue(value);
+                        property.setValue(trimmedValue);
                     }
                 } else if (property instanceof DateListProperty) {
                     DateListProperty<?> dateListProperty = (DateListProperty<?>) property;
                     dateListProperty.setTimeZoneRegistry(timeZoneRegistry);
                     dateListProperty.setDefaultTimeZone(defaultTimeZone);
-                    property.setValue(value);
+                    property.setValue(trimmedValue);
                 }
                 break;
             }
@@ -132,9 +141,9 @@ public class PropertyBuilder extends AbstractContentBuilder {
 
         if (property == null) {
             if (isExperimentalName(name)) {
-                property = new XProperty(name, new ParameterList(parameters), value);
+                property = new XProperty(name, new ParameterList(parameters), trimmedValue);
             } else if (allowIllegalNames()) {
-                property = new XProperty(name, new ParameterList(parameters), value);
+                property = new XProperty(name, new ParameterList(parameters), trimmedValue);
             } else {
                 throw new IllegalArgumentException("Illegal property [" + name + "]");
             }

@@ -257,15 +257,42 @@ public class CalendarParserImpl implements CalendarParser {
                            final ContentHandler handler) throws IOException, ParserException,
                 URISyntaxException {
 
-            final var name = tokeniser.sval;
+            // trailing whitespace is a word character to the tokeniser, so strip it from the name (as for
+            // component names, #175)..
+            final var name = tokeniser.sval.stripTrailing();
             // debugging..
             if (log.isTraceEnabled()) {
                 log.trace(MessageFormat.format(PARSE_DEBUG_MESSAGE, name));
             }
 
+            // a line that is not a content line (e.g. a continuation that is not a valid fold) has a name that
+            // could not be written back as the same line, so it is never taken as a property..
+            if (!isValidPropertyName(name)) {
+                if (absorbWhitespaceEnabled) {
+                    skipLine(tokeniser, in);
+                    return;
+                }
+                throw new ParserException("Invalid property name [" + name + "]", getLineNumber(tokeniser, in));
+            }
+
             handler.startProperty(name);
 
             paramListParser.parse(tokeniser, in, handler);
+
+            // contentline = name *(";" param ) ":" value CRLF (RFC 5545 section 3.1). Without the colon the
+            // value would be read from wherever the parameter list stopped, up to the next line when it ended
+            // the line, so the next property would be swallowed..
+            if (tokeniser.ttype != ':') {
+                if (absorbWhitespaceEnabled) {
+                    // skip the line, leaving the property unfinished: the next startProperty discards it..
+                    if (tokeniser.ttype != StreamTokenizer.TT_EOL) {
+                        skipLine(tokeniser, in);
+                    }
+                    return;
+                }
+                throw new ParserException(MessageFormat.format(UNEXPECTED_TOKEN_MESSAGE, ':',
+                        tokeniser.ttype), getLineNumber(tokeniser, in));
+            }
 
             // it appears that control tokens (ie. ':') are allowed
             // after the first instance on a line is used.. as such
@@ -398,11 +425,17 @@ public class CalendarParserImpl implements CalendarParser {
                     tokeniser.pushBack();
                 }
                 paramValue.append('"');
-            } else if (nextToken == StreamTokenizer.TT_WORD) {
+            } else if (nextToken != ';' && nextToken != ':' && nextToken != ','
+                    && nextToken != StreamTokenizer.TT_EOL) {
+                // a word, or an ordinary character such as a control character (U+0015..U+001F) or "=", which
+                // begins the value as well: taking the value as empty here would leave its text to be read as
+                // the start of the property value..
                 appendToken(tokeniser, paramValue);
                 // check for additional words to account for equals (=) in param-value
                 nextToken = nextToken(tokeniser, in);
 
+                // note: a line break does not end an unquoted value, as some producers write one raw in a
+                // value (e.g. the address in Apple's X-APPLE-STRUCTURED-LOCATION X-TITLE)..
                 while (nextToken != ';' && nextToken != ':' && nextToken != ','
                         || isEscapedSemicolon(nextToken, paramValue)) {
 
@@ -631,6 +664,28 @@ public class CalendarParserImpl implements CalendarParser {
             }
         }
         return tokeniser.sval;
+    }
+
+    /**
+     * @param name a property name read by the tokeniser
+     * @return true if the name can be the name of a content line: not empty, and without whitespace, control
+     * characters or a DQUOTE, all of which the tokeniser accepts in a word but which would not be written back
+     * as the same line
+     */
+    private static boolean isValidPropertyName(final String name) {
+        return !name.isEmpty() && name.chars().noneMatch(c -> c <= ' ' || c == '"' || c == 0x7F);
+    }
+
+    /**
+     * Skips the remaining tokens of the current line, up to and including its end.
+     */
+    private void skipLine(final StreamTokenizer tokeniser, Reader in) throws IOException, ParserException {
+        if (log.isWarnEnabled()) {
+            log.warn("Skipping a line that is not a valid content line, at line {}", getLineNumber(tokeniser, in));
+        }
+        while (nextToken(tokeniser, in) != StreamTokenizer.TT_EOL) {
+            // skip..
+        }
     }
 
     /**
