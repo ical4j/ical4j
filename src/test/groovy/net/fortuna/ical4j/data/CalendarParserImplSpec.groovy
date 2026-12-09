@@ -55,17 +55,25 @@ class CalendarParserImplSpec extends Specification {
 	}
 	
 	def 'verify parsing of calendar properties'() {
-		setup:
+		setup: 'a raw line break inside a parameter value, which only relaxed parsing reads as part of it'
 		String input = "BEGIN:VCALENDAR\r\n$contentLines\r\nEND:VCALENDAR"
-		
+		compatibilityHints.each {
+			CompatibilityHints.setHintEnabled(it, true)
+		}
+
 		expect:
 		Calendar calendar = new CalendarBuilder().build(new StringReader(input))
 		assert calendar.getProperties()[0] as String == expectedProperty
-		
+
+		cleanup:
+		compatibilityHints.each {
+			CompatibilityHints.clearHintEnabled(it)
+		}
+
 		where:
-		contentLines																																			| expectedProperty
-//		'PRODID;X-NO-QUOTES=a\nb;X-QUOTES="a\nb":sample'																										| 'PRODID;X-NO-QUOTES=a\\nb;X-QUOTES="a\\nb":sample\r\n'
-		'X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-APPLE-ABUID="ab://Home";X-TITLE=1 Infinite Loop\nCupertino CA 95014\nUnited States:geo:37.331684,-122.030758'	| 'X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-APPLE-ABUID="ab://Home";X-TITLE=1 Infinite Loop^nCupertino CA 95014^nUnited States:geo:37.331684,-122.030758\r\n'
+		contentLines																																			| compatibilityHints		| expectedProperty
+//		'PRODID;X-NO-QUOTES=a\nb;X-QUOTES="a\nb":sample'																										| [KEY_RELAXED_PARSING]		| 'PRODID;X-NO-QUOTES=a\\nb;X-QUOTES="a\\nb":sample\r\n'
+		'X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-APPLE-ABUID="ab://Home";X-TITLE=1 Infinite Loop\nCupertino CA 95014\nUnited States:geo:37.331684,-122.030758'	| [KEY_RELAXED_PARSING]		| 'X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-APPLE-ABUID="ab://Home";X-TITLE=1 Infinite Loop^nCupertino CA 95014^nUnited States:geo:37.331684,-122.030758\r\n'
 	}
 	
 	def 'verify parsing of calendar file'() {
@@ -198,6 +206,47 @@ END:VEVENT
 				'"X-A:1\\r\\nATTENDEE:mailto:mallory@example.com\\r\\nX-B":2',
 				'"ATTENDEE;CN=Mallory":mailto:mallory@example.com'
 		]
+	}
+
+	def 'verify a content line without a value separator does not consume the next line'() {
+		setup: 'a content line that ends before its ":" value separator, followed by an ATTENDEE'
+		String input = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
+				"BEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20240101T000000Z\r\nDTSTART:20240101T100000Z\r\n" +
+				"$contentLine\r\nATTENDEE:mailto:mallory@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+		when: 'the calendar is parsed in strict mode'
+		new CalendarBuilder().build(new StringReader(input))
+
+		then: 'the line is rejected rather than taking in the ATTENDEE below it'
+		ParserException e = thrown()
+		e.message.endsWith('Expected [58], read [10]')
+
+		where:
+		contentLine << [
+				'SUMMARY;X-TEST=junk',
+				'SUMMARY;X-TEST="junk',
+				'SUMMARY;X-TEST=junk;X-OTHER=x',
+				'SUMMARY;X-TEST=',
+				'X-FOO'
+		]
+	}
+
+	def 'verify a parameter value still spans content lines in relaxed mode'() {
+		setup:
+		CompatibilityHints.setHintEnabled(KEY_RELAXED_PARSING, true)
+		String input = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
+				"BEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20240101T000000Z\r\nDTSTART:20240101T100000Z\r\n" +
+				"SUMMARY;X-TITLE=line one\r\nline two:text\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+		when: 'the calendar is parsed with relaxed parsing enabled'
+		def event = new CalendarBuilder().build(new StringReader(input)).getComponents()[0]
+
+		then: 'the raw line break is read as part of the parameter value, as it always has been'
+		event.getRequiredProperty('SUMMARY').getRequiredParameter('X-TITLE').value == 'line one\nline two'
+		event.getRequiredProperty('SUMMARY').value == 'text'
+
+		cleanup:
+		CompatibilityHints.clearHintEnabled(KEY_RELAXED_PARSING)
 	}
 
 	def 'verify a quoted property name is not written out as a different property in relaxed mode'() {
