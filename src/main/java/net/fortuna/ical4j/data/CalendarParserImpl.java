@@ -228,7 +228,13 @@ public class CalendarParserImpl implements CalendarParser {
                     // backslash escapes are decoded by the tokeniser (e.g. \r\n)..
                     propertyParser.parse(tokeniser, in, handler);
                 } else if (absorbWhitespaceEnabled) {
-                    absorbWhitespace(tokeniser, in);
+                    if (tokeniser.ttype == StreamTokenizer.TT_EOL) {
+                        absorbWhitespace(tokeniser, in);
+                    } else {
+                        // a line that does not start with a name is dropped whole: reading on from its next word
+                        // would turn text after a quoted name into a property..
+                        skipLine(tokeniser, in);
+                    }
                 } else {
                     throw new ParserException("Invalid property name", getLineNumber(tokeniser, in));
                 }
