@@ -219,4 +219,30 @@ class VFreeBusyUserAgentTest extends Specification {
         then: 'an exception is thrown'
         thrown(UnsupportedOperationException)
     }
+    def "Reply does not modify the request"() {
+        given: 'a freebusy request'
+        def request = builder.calendar {
+            prodid(prodId)
+            version(VERSION_2_0)
+            method(REQUEST)
+            vfreebusy {
+                dtstamp()
+                dtstart '20090810T010000Z'
+                dtend '20090810T030000Z'
+                action 'DISPLAY'
+                attach'http://example.com/attachment', parameters: parameters { value 'URI' }
+                attendee 'mailto:org@example.com'
+                organizer 'mailto:org@example.com'
+            }
+        }
+
+        and: 'the request as received'
+        def received = request.toString()
+
+        when: 'a reply is generated'
+        userAgent.reply(request)
+
+        then: 'the request is unchanged'
+        request.toString() == received
+    }
 }

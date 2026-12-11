@@ -105,7 +105,7 @@ public class VToDoUserAgent extends AbstractUserAgent<VToDo> {
 
     @Override
     public Calendar delegate(Calendar request) {
-        return validate(delegateTransformer.apply(request));
+        return validate(delegateTransformer.apply(request.copy()));
     }
 
     /**
@@ -139,7 +139,7 @@ public class VToDoUserAgent extends AbstractUserAgent<VToDo> {
      */
     @Override
     public Calendar reply(Calendar request) {
-        return validate(transform(REPLY, request));
+        return validate(transform(REPLY, request.copy()));
     }
 
     /**
@@ -239,7 +239,7 @@ public class VToDoUserAgent extends AbstractUserAgent<VToDo> {
      */
     @Override
     public Calendar refresh(VToDo component) {
-        return validate(wrap(REFRESH, component));
+        return validate(wrap(REFRESH, component.copy()));
     }
 
     /**
@@ -265,7 +265,7 @@ public class VToDoUserAgent extends AbstractUserAgent<VToDo> {
      */
     @Override
     public Calendar counter(Calendar request) {
-        return validate(transform(COUNTER, request));
+        return validate(transform(COUNTER, request.copy()));
     }
 
     /**
@@ -281,6 +281,6 @@ public class VToDoUserAgent extends AbstractUserAgent<VToDo> {
      */
     @Override
     public Calendar declineCounter(Calendar counter) {
-        return validate(transform(DECLINE_COUNTER, counter));
+        return validate(transform(DECLINE_COUNTER, counter.copy()));
     }
 }
