@@ -126,24 +126,29 @@ public abstract class DateListProperty<T extends Temporal> extends Property {
      */
     @SuppressWarnings("unchecked")
     public final List<T> getDates() {
-        Optional<TzId> tzId = getParameter(Parameter.TZID);
-        if (tzId.isPresent()) {
-            ZoneId zoneId;
-            try {
-                zoneId = tzId.get().toZoneId(timeZoneRegistry);
-            } catch (DateTimeException e) {
-                // TZID resolved to no known zone. Under relaxed validation the values have been parsed as floating
-                // date-times (see TemporalAdapter#getTemporal); return them and ignore the TZID.
-                if (CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION)) {
-                    return dates.getDates();
-                }
-                throw e;
-            }
-            //xxx: type T should always be ZonedDateTime where TZID parameter is specified..
-            return dates.getDates().stream().map(date -> (T) TemporalAdapter.toLocalTime(date, zoneId))
-                    .collect(Collectors.toList());
-        } else {
+        ZoneId zoneId = resolveZoneId();
+        if (zoneId == null) {
             return dates.getDates();
+        }
+        //xxx: type T should always be ZonedDateTime where TZID parameter is specified..
+        return dates.getDates().stream().map(date -> (T) TemporalAdapter.toLocalTime(date, zoneId))
+                .collect(Collectors.toList());
+    }
+
+    // Resolve on typed access: a VTIMEZONE may follow the property that refers to it.
+    final @Nullable ZoneId resolveZoneId() {
+        Optional<TzId> tzId = getParameter(Parameter.TZID);
+        if (tzId.isEmpty()) {
+            return null;
+        }
+        try {
+            return tzId.get().toZoneId(timeZoneRegistry);
+        } catch (DateTimeException e) {
+            // Under relaxed validation, keep the floating values and ignore the unknown TZID.
+            if (CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION)) {
+                return null;
+            }
+            throw e;
         }
     }
 

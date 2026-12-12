@@ -41,6 +41,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
@@ -532,6 +533,8 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
 //            throw new UnsupportedOperationException("Unable to create Interval from date-only temporal.");
         } else if (start instanceof Instant) {
             return Interval.of((Instant) start, (Instant) end);
+        } else if (start instanceof ZonedDateTime && end instanceof ZonedDateTime) {
+            return Interval.of(Instant.from(start), Instant.from(end));
         } else if (start instanceof OffsetDateTime){
 			if(duration != null){
 				return Interval.of(((OffsetDateTime) start).toInstant(), duration.toDuration());
@@ -540,14 +543,12 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
 						((OffsetDateTime) end).toInstant());
 			}
         } else {
-            // calculate zone offset based on current applicable rules
-            var zoneOffset = zoneId.getRules().getOffset(Instant.now());
-            if (duration != null) {
-                return Interval.of(LocalDateTime.from(start).toInstant(zoneOffset), duration.toDuration());
-            } else {
-                return Interval.of(LocalDateTime.from(start).toInstant(zoneOffset),
-                        LocalDateTime.from(end).toInstant(zoneOffset));
-            }
+            // Resolve wall times at the dates in the period, not at today's offset. An explicit end
+            // and a duration added to the zoned start can differ across a daylight saving transition.
+            var zonedStart = LocalDateTime.from(start).atZone(zoneId);
+            var zonedEnd = duration == null ? LocalDateTime.from(end).atZone(zoneId)
+                    : zonedStart.plus(duration.getDuration());
+            return Interval.of(zonedStart.toInstant(), zonedEnd.toInstant());
         }
     }
 
