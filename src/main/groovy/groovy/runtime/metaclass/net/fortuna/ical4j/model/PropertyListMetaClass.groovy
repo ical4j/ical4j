@@ -18,7 +18,7 @@ class PropertyListMetaClass extends DelegatingMetaClass {
     @Override
     Object getProperty(Object object, String property) {
         if (hasProperty(object, property)) {
-            return super.getProperty(object, property)
+            return getAdaptee().getProperty(object, property)
         }
         return object.get(property)
     }
