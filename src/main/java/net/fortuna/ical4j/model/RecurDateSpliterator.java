@@ -153,6 +153,9 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
                 } else {
                     noCandidateIncrementCount = 0;
                 }
+                if (!candidates.hasNext()) {
+                    incrementMultiplier = recur.skipExcludedHours(seed, candidateSeed, incrementMultiplier);
+                }
                 candidateSeed = recur.increment(seed, incrementMultiplier++);
             }
         }
