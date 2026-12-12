@@ -39,10 +39,13 @@ import net.fortuna.ical4j.validate.ValidationResult;
 import net.fortuna.ical4j.validate.property.RecurrencePropertyValidators;
 import org.jspecify.annotations.Nullable;
 
+import java.time.LocalDateTime;
 import java.time.temporal.Temporal;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * $Id$
@@ -205,14 +208,34 @@ public class RDate<T extends Temporal> extends DateListProperty<T> {
     }
 
     /**
-     * @return Returns the period list.
+     * Returns the periods in the specified time zone, if any, without changing the serialized wall times.
+     *
+     * @return the periods if this is a PERIOD-valued RDATE
      */
+    @SuppressWarnings("unchecked")
     public final Optional<Set<Period<T>>> getPeriods() {
-        if (periods != null) {
-            return Optional.of(periods.getPeriods());
-        } else {
+        if (periods == null) {
             return Optional.empty();
         }
+        var zoneId = resolveZoneId();
+        if (zoneId == null) {
+            return Optional.of(periods.getPeriods());
+        }
+        Set<Period<T>> resolved = new TreeSet<>();
+        for (var period : periods.getPeriods()) {
+            // As for getDates(), T is ZonedDateTime for local date-times with a TZID.
+            if (period.getStart() instanceof LocalDateTime && period.getEnd() instanceof LocalDateTime) {
+                var interval = period.toInterval(zoneId);
+                T start = (T) interval.getStart().atZone(zoneId);
+                // Keep nominal days and weeks rather than replacing them with elapsed hours.
+                var amount = period.getDuration();
+                resolved.add(amount instanceof java.time.Period ? new Period<>(start, amount)
+                        : new Period<>(start, (T) interval.getEnd().atZone(zoneId)));
+            } else {
+                resolved.add(period);
+            }
+        }
+        return Optional.of(Collections.unmodifiableSet(resolved));
     }
 
     /**
