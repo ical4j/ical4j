@@ -97,6 +97,36 @@ END:VCALENDAR\r
         starts(periods) == [Instant.parse('2024-01-01T00:00:00Z'), Instant.parse('2024-01-02T00:00:00Z')]
     }
 
+    def 'a PERIOD RDATE overrides the usual duration at the same recurrence start'() {
+        given:
+        def meeting = event(DAILY_UTC.replace('RRULE:FREQ=DAILY', [
+                'RRULE:FREQ=DAILY;COUNT=2',
+                'RDATE:20240103T000000Z',
+                'RDATE;VALUE=PERIOD:20240101T000000Z/PT15M,20240103T000000Z/PT2H'
+        ].join('\r\n')))
+
+        when:
+        def occurrences = meeting.calculateRecurrenceSet(
+                new Period<>(Instant.parse('2024-01-01T00:00:00Z'), Instant.parse('2024-01-04T00:00:00Z')))
+
+        then:
+        occurrences.collect { Instant.from(it.end) } == [
+                Instant.parse('2024-01-01T00:15:00Z'),
+                Instant.parse('2024-01-02T01:00:00Z'),
+                Instant.parse('2024-01-03T02:00:00Z')
+        ]
+    }
+
+    def 'a shortened DTSTART occurrence ends before a query inside its original duration'() {
+        given:
+        def meeting = event(DAILY_UTC.replace('RRULE:FREQ=DAILY',
+                'RDATE;VALUE=PERIOD:20240101T000000Z/20240101T001500Z'))
+
+        expect:
+        meeting.calculateRecurrenceSet(new Period<>(
+                Instant.parse('2024-01-01T00:30:00Z'), Instant.parse('2024-01-01T00:45:00Z'))).empty
+    }
+
     def 'date-valued daily event queried for a single day yields one instance'() {
         when:
         def periods = event(DAILY_DATE).calculateRecurrenceSet(

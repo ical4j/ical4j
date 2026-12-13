@@ -145,10 +145,6 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                     .filter(p -> withinBounds(bounds, p))
                     .collect(Collectors.toList()));
 
-            // add recurrence periods..
-            recurrenceSet.addAll(recurrencePeriods.stream().filter(p -> withinBounds(bounds, p))
-                    .collect(Collectors.toList()));
-
             // allow for recurrence rules that start prior to the specified period
             // but still intersect with it..
             final Temporal startMinusDuration;
@@ -172,6 +168,14 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                 if (withinBounds(bounds, initialPeriod)) {
                     recurrenceSet.add(initialPeriod);
                 }
+            }
+
+            // A PERIOD-valued RDATE specifies the duration of the occurrence at that start (RFC 5545, 3.8.5.3).
+            if (!recurrencePeriods.isEmpty()) {
+                Set<T> periodStarts = new TreeSet<>(TemporalComparator.INSTANCE);
+                recurrencePeriods.forEach(p -> periodStarts.add(p.getStart()));
+                recurrenceSet.removeIf(p -> periodStarts.contains(p.getStart()));
+                recurrencePeriods.stream().filter(p -> withinBounds(bounds, p)).forEach(recurrenceSet::add);
             }
 
             // subtract exception dates..
