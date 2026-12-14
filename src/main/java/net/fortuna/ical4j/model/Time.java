@@ -37,6 +37,7 @@ import net.fortuna.ical4j.util.TimeZones;
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Locale;
 import java.util.TimeZone;
 
 /**
@@ -141,13 +142,13 @@ public class Time extends Iso8601 {
     }
     
     private static java.util.Date parseDate(String value, TimeZone timezone) throws ParseException {
-        DateFormat df = new SimpleDateFormat(DEFAULT_PATTERN);
+        DateFormat df = new SimpleDateFormat(DEFAULT_PATTERN, Locale.ROOT);
         df.setTimeZone(timezone);
         try {
             return df.parse(value);
         }
         catch (ParseException e) {
-            df = new SimpleDateFormat(UTC_PATTERN);
+            df = new SimpleDateFormat(UTC_PATTERN, Locale.ROOT);
             df.setTimeZone(timezone);
         }
         return df.parse(value);

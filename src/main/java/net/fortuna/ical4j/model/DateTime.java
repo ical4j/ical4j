@@ -41,6 +41,7 @@ import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -192,7 +193,7 @@ public class DateTime extends Date {
 	 */
 	private static final DateFormatCache UTC_FORMAT;
 	static {
-		final DateFormat format = new SimpleDateFormat(UTC_PATTERN);
+		final DateFormat format = new SimpleDateFormat(UTC_PATTERN, Locale.ROOT);
 		format.setTimeZone(TimeZones.getUtcTimeZone());
 		format.setLenient(false);
 
@@ -204,27 +205,27 @@ public class DateTime extends Date {
 	 */
 	private static final DateFormatCache DEFAULT_FORMAT;
 	static {
-		final DateFormat format = new SimpleDateFormat(DEFAULT_PATTERN);
+		final DateFormat format = new SimpleDateFormat(DEFAULT_PATTERN, Locale.ROOT);
 		format.setLenient(false);
 		DEFAULT_FORMAT = new DateFormatCache(format);
 	}
 
 	private static final DateFormatCache LENIENT_DEFAULT_FORMAT;
 	static {
-		final DateFormat format = new SimpleDateFormat(DEFAULT_PATTERN);
+		final DateFormat format = new SimpleDateFormat(DEFAULT_PATTERN, Locale.ROOT);
 		LENIENT_DEFAULT_FORMAT = new DateFormatCache(format);
 	}
 
 	private static final DateFormatCache RELAXED_FORMAT;
 	static {
-		final DateFormat format = new SimpleDateFormat(RELAXED_PATTERN);
+		final DateFormat format = new SimpleDateFormat(RELAXED_PATTERN, Locale.ROOT);
         format.setLenient(true);
 		RELAXED_FORMAT = new DateFormatCache(format);
 	}
 
 	private static final DateFormatCache VCARD_FORMAT;
 	static {
-		final DateFormat format = new SimpleDateFormat(VCARD_PATTERN);
+		final DateFormat format = new SimpleDateFormat(VCARD_PATTERN, Locale.ROOT);
         VCARD_FORMAT = new DateFormatCache(format);
 	}
 
