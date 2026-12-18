@@ -152,10 +152,6 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                     .filter(p -> withinBounds(bounds, p))
                     .collect(Collectors.toList()));
 
-            // add recurrence periods..
-            recurrenceSet.addAll(recurrencePeriods.stream().filter(p -> withinBounds(bounds, p))
-                    .collect(Collectors.toList()));
-
             // allow for recurrence rules that start prior to the specified period
             // but still intersect with it..
             final Temporal startMinusDuration = searchStart(startDate, bounds.getStart(), effectiveDuration);
@@ -175,16 +171,28 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                 }
             }
 
+            // A PERIOD-valued RDATE specifies the duration of the occurrence at that start (RFC 5545, 3.8.5.3).
+            if (!recurrencePeriods.isEmpty()) {
+                Set<T> periodStarts = new TreeSet<>(TemporalComparator.INSTANCE);
+                recurrencePeriods.forEach(p -> periodStarts.add(p.getStart()));
+                recurrenceSet.removeIf(p -> periodStarts.contains(p.getStart()));
+                recurrencePeriods.stream().filter(p -> withinBounds(bounds, p)).forEach(recurrenceSet::add);
+            }
+
             // subtract exception dates..
-            recurrenceSet.removeIf(r -> exceptionDates.stream()
-                    .anyMatch(date -> TemporalComparator.INSTANCE.compare(r.getStart(), date) == 0));
+            if (!exceptionDates.isEmpty()) {
+                ExceptionIndex exceptions = new ExceptionIndex(exceptionDates);
+                recurrenceSet.removeIf(r -> exceptions.contains(r.getStart()));
+            }
 
             // subtract exception rules, matching occurrence starts as for exception dates..
             List<T> exceptionRuleDates = exceptionRules.stream().map(rrule ->
                             rrule.getDates(startDate, startMinusDuration, bounds.getEnd()))
                     .flatMap(List<T>::stream).collect(Collectors.toList());
-            recurrenceSet.removeIf(r -> exceptionRuleDates.stream()
-                    .anyMatch(date -> TemporalComparator.INSTANCE.compare(r.getStart(), date) == 0));
+            if (!exceptionRuleDates.isEmpty()) {
+                ExceptionIndex exceptions = new ExceptionIndex(exceptionRuleDates);
+                recurrenceSet.removeIf(r -> exceptions.contains(r.getStart()));
+            }
 
             return recurrenceSet;
         }
@@ -236,6 +244,50 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                 offsets.accept(change.getOffsetAfter().getTotalSeconds());
             }
             return offsets;
+        }
+
+        /**
+         * Exception dates indexed by the instant {@link TemporalComparator} places them at. An occurrence start
+         * matches an exception date when {@link TemporalComparator#compare(Temporal, Temporal)} finds them equal, as
+         * before, but only the exception dates at the occurrence's instant are compared, rather than every exception
+         * date for every occurrence (GHSA-64gr-c3f3-rcfr). Two temporals the comparator finds equal resolve to the
+         * same instant, so no match is lost.
+         */
+        private static final class ExceptionIndex {
+
+            private final TemporalComparator comparator = TemporalComparator.INSTANCE;
+
+            private final Map<Instant, Set<Temporal>> byInstant = new HashMap<>();
+
+            // temporal types the comparator has no instant for, compared with every occurrence as before..
+            private final List<Temporal> unindexed = new ArrayList<>();
+
+            ExceptionIndex(Collection<? extends Temporal> exceptionDates) {
+                for (Temporal date : exceptionDates) {
+                    Instant instant = comparator.toInstant(date);
+                    if (instant != null) {
+                        byInstant.computeIfAbsent(instant, k -> new HashSet<>()).add(date);
+                    } else {
+                        unindexed.add(date);
+                    }
+                }
+            }
+
+            boolean contains(Temporal start) {
+                Instant instant = comparator.toInstant(start);
+                if (instant == null) {
+                    // an occurrence start without an instant can only be compared with every exception date..
+                    return byInstant.values().stream().flatMap(Set::stream).anyMatch(date -> matches(start, date))
+                            || unindexed.stream().anyMatch(date -> matches(start, date));
+                }
+                return byInstant.getOrDefault(instant, Collections.emptySet()).stream()
+                        .anyMatch(date -> matches(start, date))
+                        || unindexed.stream().anyMatch(date -> matches(start, date));
+            }
+
+            private boolean matches(Temporal start, Temporal date) {
+                return comparator.compare(start, date) == 0;
+            }
         }
 
         /**

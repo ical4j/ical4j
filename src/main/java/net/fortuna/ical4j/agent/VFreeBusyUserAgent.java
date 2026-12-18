@@ -100,7 +100,7 @@ public class VFreeBusyUserAgent extends AbstractUserAgent<VFreeBusy> {
      */
     @Override
     public Calendar reply(Calendar request) {
-        return validate(transform(REPLY, request));
+        return validate(transform(REPLY, request.copy()));
     }
 
     /**

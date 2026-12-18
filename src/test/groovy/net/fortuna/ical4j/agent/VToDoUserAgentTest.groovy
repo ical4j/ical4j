@@ -241,4 +241,134 @@ class VToDoUserAgentTest extends Specification {
         then: 'the calendar object contains method = DECLINECOUNTER'
         calendar.getRequiredProperty(Property.METHOD) == DECLINE_COUNTER
     }
+    def "Reply does not modify the request"() {
+        given: 'a todo request'
+        def request = builder.calendar {
+            prodid(prodId)
+            version(VERSION_2_0)
+            method(REQUEST)
+            vtodo {
+                dtstamp()
+                dtstart '20090810', parameters: parameters { value 'DATE' }
+                duration 'P1D'
+                action 'DISPLAY'
+                attach'http://example.com/attachment', parameters: parameters { value 'URI' }
+                attendee 'mailto:org@example.com'
+                organizer 'mailto:org@example.com'
+            }
+        }
+
+        and: 'the request as received'
+        def received = request.toString()
+
+        when: 'a reply is generated'
+        userAgent.reply(request)
+
+        then: 'the request is unchanged'
+        request.toString() == received
+    }
+
+    def "Counter does not modify the request"() {
+        given: 'a todo request'
+        def request = builder.calendar {
+            prodid(prodId)
+            version(VERSION_2_0)
+            method(REQUEST)
+            vtodo {
+                dtstamp()
+                dtstart '20090810', parameters: parameters { value 'DATE' }
+                duration 'P1D'
+                action 'DISPLAY'
+                attach'http://example.com/attachment', parameters: parameters { value 'URI' }
+                attendee 'mailto:org@example.com'
+                organizer 'mailto:org@example.com'
+                summary 'Task 1'
+                priority(HIGH)
+            }
+        }
+
+        and: 'the request as received'
+        def received = request.toString()
+
+        when: 'a todo counter is generated'
+        userAgent.counter(request)
+
+        then: 'the request is unchanged'
+        request.toString() == received
+    }
+
+    def "Delegate does not modify the request"() {
+        given: 'a todo request'
+        def request = builder.calendar {
+            prodid(prodId)
+            version(VERSION_2_0)
+            method(REQUEST)
+            vtodo {
+                dtstamp()
+                dtstart '20090810', parameters: parameters { value 'DATE' }
+                duration 'P1D'
+                action 'DISPLAY'
+                attach'http://example.com/attachment', parameters: parameters { value 'URI' }
+                attendee 'mailto:org@example.com'
+                organizer 'mailto:org@example.com'
+                summary 'Task 1'
+                priority(HIGH)
+            }
+        }
+
+        and: 'the request as received'
+        def received = request.toString()
+
+        when: 'the request is delegated'
+        userAgent.delegate(request)
+
+        then: 'the request is unchanged'
+        request.toString() == received
+    }
+
+    def "DeclineCounter does not modify the counter"() {
+        given: 'a todo counter'
+        def counter = builder.calendar {
+            prodid(prodId)
+            version(VERSION_2_0)
+            method(COUNTER)
+            vtodo {
+                dtstamp()
+                dtstart '20090810', parameters: parameters { value 'DATE' }
+                duration 'P1D'
+                action 'DISPLAY'
+                attach'http://example.com/attachment', parameters: parameters { value 'URI' }
+                attendee 'mailto:org@example.com'
+                sequence '0'
+            }
+        }
+
+        and: 'the counter as received'
+        def received = counter.toString()
+
+        when: 'a todo decline-counter is generated'
+        userAgent.declineCounter(counter)
+
+        then: 'the counter is unchanged'
+        counter.toString() == received
+    }
+
+    def "Refresh does not modify the todo"() {
+        given: 'a todo'
+        def vtodo = builder.vtodo {
+            dtstamp()
+            dtstart '20090810', parameters: parameters { value 'DATE' }
+            action 'DISPLAY'
+            attendee 'mailto:org@example.com'
+        }
+
+        and: 'the todo as held by the attendee'
+        def held = vtodo.toString()
+
+        when: 'a todo refresh is generated'
+        userAgent.refresh(vtodo)
+
+        then: 'the todo is unchanged, including its DTSTART'
+        vtodo.toString() == held
+    }
 }

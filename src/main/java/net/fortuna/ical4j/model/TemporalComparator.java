@@ -1,6 +1,7 @@
 package net.fortuna.ical4j.model;
 
 import net.fortuna.ical4j.util.TimeZones;
+import org.jspecify.annotations.Nullable;
 
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -42,6 +43,31 @@ public class TemporalComparator implements Comparator<Temporal> {
     public TemporalComparator(TemporalUnit defaultComparisonUnit, ZoneId defaultZoneId) {
         this.defaultComparisonUnit = defaultComparisonUnit;
         this.defaultZoneId = defaultZoneId;
+    }
+
+    /**
+     * The instant this comparator places a temporal at: an instant, offset or zoned date-time as itself, a floating
+     * date-time in the default zone and a date at the start of its day in the default zone. Two temporals that
+     * {@link #compare(Temporal, Temporal)} finds equal always resolve to the same instant (the reverse does not hold:
+     * two offset date-times at the same instant with different offsets are not equal), so the instant is a key for
+     * finding candidate matches without comparing against every value.
+     *
+     * @param temporal a temporal value
+     * @return the instant, or null for a temporal type this comparator has no specific comparison for
+     */
+    @Nullable Instant toInstant(Temporal temporal) {
+        if (temporal instanceof Instant) {
+            return (Instant) temporal;
+        } else if (temporal instanceof OffsetDateTime) {
+            return ((OffsetDateTime) temporal).toInstant();
+        } else if (temporal instanceof ZonedDateTime) {
+            return ((ZonedDateTime) temporal).toInstant();
+        } else if (temporal instanceof LocalDateTime) {
+            return ZonedDateTime.of((LocalDateTime) temporal, defaultZoneId).toInstant();
+        } else if (temporal instanceof LocalDate) {
+            return ZonedDateTime.of(((LocalDate) temporal).atStartOfDay(), defaultZoneId).toInstant();
+        }
+        return null;
     }
 
     @Override

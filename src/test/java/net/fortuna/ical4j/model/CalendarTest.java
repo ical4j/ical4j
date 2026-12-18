@@ -31,6 +31,7 @@
  */
 package net.fortuna.ical4j.model;
 
+import net.fortuna.ical4j.data.CalendarBuilder;
 import net.fortuna.ical4j.model.component.CalendarComponent;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.parameter.TzId;
@@ -38,16 +39,24 @@ import net.fortuna.ical4j.model.parameter.Value;
 import net.fortuna.ical4j.model.property.RRule;
 import net.fortuna.ical4j.model.property.Uid;
 import net.fortuna.ical4j.transform.recurrence.Frequency;
+import net.fortuna.ical4j.util.CompatibilityHints;
+import net.fortuna.ical4j.validate.ValidationEntry;
 import net.fortuna.ical4j.validate.ValidationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import java.io.StringReader;
 import java.net.URISyntaxException;
 import java.time.DayOfWeek;
+import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoField;
 
 import static net.fortuna.ical4j.model.WeekDay.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -75,6 +84,93 @@ public class CalendarTest {
     public void testValid() throws ValidationException {
         
         calendar.validate();
+    }
+
+    private static Calendar recurringEvent(String originalStart, String newStart, String recurrenceId) throws Exception {
+        String event = "BEGIN:VEVENT\r\nUID:meeting\r\nDTSTAMP:20160501T010000Z\r\n";
+        String master = originalStart.isEmpty() ? "" : event + "DTSTART" + originalStart
+                + "\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT\r\n";
+        // The exception may precede the original event in the calendar.
+        return new CalendarBuilder().build(new StringReader("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//EN\r\n"
+                + event + "DTSTART" + newStart + "\r\nRECURRENCE-ID" + recurrenceId + "\r\nEND:VEVENT\r\n"
+                + master + "END:VCALENDAR\r\n"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            ";TZID=US/Eastern:20160531T200000, :20160608T000000",
+            ":20160601T000000Z, :20160608T000000",
+            ":20160601T000000, :20160608T000000Z",
+            ";VALUE=DATE:20160601, :20160608T000000",
+            ":20160601T000000, ;VALUE=DATE:20160608"
+    })
+    void recurrenceIdMustMatchOriginalStart(String originalStart, String recurrenceId) throws Exception {
+        Calendar series = recurringEvent(originalStart, recurrenceId, recurrenceId);
+        assertFalse(series.validate(false).hasErrors());
+        var result = series.validate();
+        assertTrue(result.getEntries().stream().anyMatch(entry -> entry.getSeverity() == ValidationEntry.Severity.ERROR
+                && entry.getMessage().contains("RECURRENCE-ID") && entry.getMessage().contains("DTSTART")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            ";TZID=US/Eastern:20160531T200000, :20160608T000000Z",
+            ":20160601T000000Z, ;TZID=US/Eastern:20160607T200000",
+            ":20160601T000000, :20160608T000000",
+            ";VALUE=DATE:20160601, ;VALUE=DATE:20160608"
+    })
+    void recurrenceIdCanDifferFromRescheduledStart(String originalStart, String recurrenceId) throws Exception {
+        Calendar series = recurringEvent(originalStart, ":20160609T130000", recurrenceId);
+        assertTrue(series.validate().getEntries().isEmpty());
+    }
+
+    @Test
+    void unrelatedEventCannotSupplyOriginalStart() throws Exception {
+        Calendar series = recurringEvent(":20160601T000000Z", ":20160609T130000", ":20160608T000000Z");
+        VEvent other = new VEvent(LocalDateTime.of(2016, 6, 1, 0, 0), "Other event").add(new Uid("other"));
+        series.add(other);
+        assertTrue(series.validate().getEntries().isEmpty());
+    }
+
+    @Test
+    void ambiguousOriginalStartDoesNotRejectException() throws Exception {
+        Calendar series = recurringEvent(":20160601T000000Z", ":20160609T130000Z", ":20160608T000000Z");
+        VEvent revision = new VEvent(LocalDateTime.of(2016, 6, 1, 0, 0), "Another revision").add(new Uid("meeting"));
+        series.add(revision);
+        assertFalse(series.validate().hasErrors());
+    }
+
+    @Test
+    void unresolvedZoneRemainsAPropertyError() throws Exception {
+        Calendar series = recurringEvent(";TZID=Unknown:20160601T000000", ":20160609T130000Z", ":20160608T000000Z");
+        var result = series.validate();
+        assertTrue(result.getEntries().stream().anyMatch(entry -> entry.getMessage().contains("Unresolvable TZID")));
+        assertFalse(result.getEntries().stream().anyMatch(entry -> entry.getMessage().contains("RECURRENCE-ID")));
+    }
+
+    @Test
+    void detachedExceptionWarnsWithoutChangingDates() throws Exception {
+        Calendar detached = recurringEvent("", ";TZID=US/Eastern:20160531T200000", ":20160608T000000");
+        String before = detached.toString();
+        var result = detached.validate();
+        assertFalse(result.hasErrors());
+        assertTrue(result.getEntries().stream().anyMatch(entry -> entry.getSeverity() == ValidationEntry.Severity.WARNING
+                && entry.getMessage().contains("RECURRENCE-ID")));
+        assertEquals(before, detached.toString());
+    }
+
+    @Test
+    void relaxedValidationWarnsForMismatchedRecurrenceId() throws Exception {
+        Calendar series = recurringEvent(":20160601T000000Z", ":20160609T130000Z", ":20160608T000000");
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION, true);
+        try {
+            var result = series.validate();
+            assertFalse(result.hasErrors());
+            assertTrue(result.getEntries().stream().anyMatch(entry -> entry.getSeverity() == ValidationEntry.Severity.WARNING
+                    && entry.getMessage().contains("RECURRENCE-ID")));
+        } finally {
+            CompatibilityHints.clearHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION);
+        }
     }
 
     @Test

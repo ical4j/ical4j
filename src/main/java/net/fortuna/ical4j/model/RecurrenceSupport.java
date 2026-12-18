@@ -35,6 +35,7 @@ package net.fortuna.ical4j.model;
 
 import net.fortuna.ical4j.model.component.CalendarComponent;
 import net.fortuna.ical4j.model.property.RecurrenceId;
+import net.fortuna.ical4j.util.Configurator;
 
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
@@ -66,10 +67,40 @@ public interface RecurrenceSupport<T extends Component> extends PropertyContaine
      */
     <R extends Temporal> Set<Period<R>> calculateRecurrenceSet(final Period<? extends Temporal> period);
 
+    /**
+     * The configuration key for the most occurrences {@link #getOccurrences(Period)} returns. Each occurrence is a
+     * full copy of the component, so without a limit a small recurring component with many properties and a
+     * secondly or minutely rule can use up the heap (GHSA-64gr-c3f3-rcfr).
+     * <p>The default value is {@value #DEFAULT_MAX_OCCURRENCES}. A value less than 1 corresponds to no maximum.</p>
+     */
+    String KEY_MAX_OCCURRENCES = "net.fortuna.ical4j.recur.maxoccurrences";
+
+    /**
+     * The default for {@link #KEY_MAX_OCCURRENCES}.
+     */
+    int DEFAULT_MAX_OCCURRENCES = 10_000;
+
+    /**
+     * Returns a copy of this component for each occurrence in the specified period, with a RECURRENCE-ID for the
+     * start of that occurrence.
+     *
+     * @param period a range to return occurrences for
+     * @return the occurrences in the period
+     * @throws IllegalArgumentException if the period contains more occurrences than the limit set by
+     * {@link #KEY_MAX_OCCURRENCES}. Use {@link #calculateRecurrenceSet(Period)} for the occurrence periods alone, or
+     * a shorter period.
+     */
     default List<T> getOccurrences(Period<Temporal> period) {
         List<T> occurrences = new ArrayList<>();
 
         Set<Period<Temporal>> periods = RecurrenceSupport.this.calculateRecurrenceSet(period);
+        // check before copying anything, as the copies are what use up the heap..
+        int maxOccurrences = Configurator.getIntProperty(KEY_MAX_OCCURRENCES).orElse(DEFAULT_MAX_OCCURRENCES);
+        if (maxOccurrences > 0 && periods.size() > maxOccurrences) {
+            throw new IllegalArgumentException(String.format(
+                    "%d occurrences in %s exceed the maximum of %d (%s)", periods.size(), period, maxOccurrences,
+                    KEY_MAX_OCCURRENCES));
+        }
         for (Period<Temporal> p : periods) {
             final T occurrence = this.copy();
             occurrence.add(new RecurrenceId<>(p.getStart()));
