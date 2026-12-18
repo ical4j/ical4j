@@ -41,6 +41,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Serializable;
+import java.time.DayOfWeek;
 import java.time.ZonedDateTime;
 import java.time.chrono.Chronology;
 import java.time.chrono.IsoChronology;
@@ -453,7 +454,9 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     private Frequency deriveFilterType() {
-        if (frequency == Frequency.DAILY || !getYearDayList().isEmpty() || !getMonthDayList().isEmpty()) {
+        // BYDAY limits a DAILY, HOURLY, MINUTELY or SECONDLY rule, whatever other parts it has (RFC 5545 §3.3.10)
+        if (frequency == Frequency.DAILY || isSubDaily() || !getYearDayList().isEmpty()
+                || !getMonthDayList().isEmpty()) {
             return Frequency.DAILY;
         } else if (frequency == Frequency.WEEKLY || !getWeekNoList().isEmpty()) {
             return Frequency.WEEKLY;
@@ -878,6 +881,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 if ((maxIncrementCount > 0) && (noCandidateIncrementCount > maxIncrementCount)) {
                     break;
                 }
+                incrementMultiplier = skipExcludedHours(seed, candidateSeed, incrementMultiplier);
             }
             candidateSeed = increment(seed, incrementMultiplier++);
         }
@@ -894,6 +898,61 @@ public class Recur<T extends Temporal> implements Serializable {
         final long calInterval = Math.max(getInterval(), 1) * multiplier;
         //noinspection unchecked
         return (T) cal.plus(calInterval, calIncField);
+    }
+
+    /**
+     * The multiplier of the next increment to try after a candidate without dates. BYMONTH, BYDAY and BYHOUR limit an
+     * HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments between two of those hours
+     * can be more than the search steps through one at a time (thousands of them, against a limit of
+     * {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first increment that
+     * is, instead of the next increment.
+     *
+     * @param seed       the start date of the first instance of this recurrence
+     * @param candidate  the candidate seed that has no dates
+     * @param multiplier the multiplier of the next increment
+     * @return the multiplier to use, which is not less than {@code multiplier}
+     */
+    long skipExcludedHours(final T seed, final T candidate, final long multiplier) {
+        if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty())
+                || !candidate.isSupported(ChronoField.NANO_OF_DAY)
+                || !candidate.isSupported(ChronoField.DAY_OF_WEEK)
+                || !candidate.isSupported(ChronoField.MONTH_OF_YEAR)) {
+            return multiplier;
+        }
+
+        Temporal limited = candidate;
+        // a limit that no hour meets (such as BYDAY with a day twice a year) is left to the increment count
+        for (int i = 0; i < 366 * 8 * 24; i++) {
+            if (!isLimitedDay(limited)) {
+                limited = limited.with(ChronoField.NANO_OF_DAY, 0).plus(1, ChronoUnit.DAYS);
+            } else if (!isLimitedHour(limited)) {
+                limited = limited.with(ChronoField.NANO_OF_DAY, limited.get(ChronoField.HOUR_OF_DAY) * 3_600_000_000_000L)
+                        .plus(1, ChronoUnit.HOURS);
+            } else {
+                if (i == 0) {
+                    return multiplier;
+                }
+                long next = Math.max(multiplier,
+                        Math.max(0, (calIncField.between(seed, limited) / Math.max(getInterval(), 1)) - 1));
+                while (TemporalAdapter.isBefore(increment(seed, next), limited)) {
+                    next++;
+                }
+                return next;
+            }
+        }
+        return multiplier;
+    }
+
+    private boolean isLimitedDay(final Temporal date) {
+        final boolean monthMatches = monthList.isEmpty()
+                || monthList.stream().anyMatch(m -> m.getMonthOfYear() == date.get(ChronoField.MONTH_OF_YEAR));
+        final boolean dayMatches = dayList.isEmpty()
+                || dayList.stream().anyMatch(d -> WeekDay.getDayOfWeek(d) == DayOfWeek.of(date.get(ChronoField.DAY_OF_WEEK)));
+        return monthMatches && dayMatches;
+    }
+
+    private boolean isLimitedHour(final Temporal date) {
+        return hourList.isEmpty() || hourList.contains(date.get(ChronoField.HOUR_OF_DAY));
     }
 
     /**
@@ -1071,7 +1130,9 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     private void initRules() {
-        if (!monthList.isEmpty()) {
+        // In a WEEKLY rule BYDAY expands to days of the week, which may fall in another month than the week's
+        // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
+        if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
             monthRule = new ByMonthRule<>(monthList, frequency, skip);
         }
         if (!weekNoList.isEmpty()) {
@@ -1082,8 +1143,10 @@ public class Recur<T extends Temporal> implements Serializable {
         }
         // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
         // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
-        if (frequency == Frequency.YEARLY && !monthList.isEmpty() && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
-                && monthList.stream().noneMatch(Month::isLeapMonth)) {
+        if ((frequency == Frequency.WEEKLY && !monthList.isEmpty())
+                || (frequency == Frequency.YEARLY && !monthList.isEmpty()
+                && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
+                && monthList.stream().noneMatch(Month::isLeapMonth))) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
         if (!monthDayList.isEmpty()) {
