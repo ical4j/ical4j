@@ -32,12 +32,16 @@
 package net.fortuna.ical4j.model;
 
 import net.fortuna.ical4j.model.component.CalendarComponent;
+import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.component.VTimeZone;
 import net.fortuna.ical4j.model.parameter.TzId;
+import net.fortuna.ical4j.model.property.DateProperty;
 import net.fortuna.ical4j.model.property.Method;
 import net.fortuna.ical4j.model.property.Uid;
+import net.fortuna.ical4j.util.CompatibilityHints;
 import net.fortuna.ical4j.util.Strings;
 import net.fortuna.ical4j.validate.AbstractCalendarValidatorFactory;
+import net.fortuna.ical4j.validate.ValidationEntry;
 import net.fortuna.ical4j.validate.ValidationException;
 import net.fortuna.ical4j.validate.ValidationResult;
 import net.fortuna.ical4j.validate.Validator;
@@ -46,6 +50,7 @@ import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 import java.io.Serializable;
 import java.nio.charset.Charset;
+import java.time.DateTimeException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -326,7 +331,55 @@ public class Calendar implements Prototype<Calendar>, Serializable, PropertyCont
                 result = result.merge(c.validate());
             }
         }
+        validateEventRecurrenceIds(result);
         return result;
+    }
+
+    // RFC 5545 section 3.8.4.4: RECURRENCE-ID identifies the original start, not the rescheduled one.
+    private void validateEventRecurrenceIds(ValidationResult result) {
+        List<VEvent> events = getComponents(Component.VEVENT);
+        if (events.stream().noneMatch(event -> event.getRecurrenceId() != null)) {
+            return;
+        }
+        Map<String, Optional<VEvent>> masters = new HashMap<>();
+        for (var event : events) {
+            if (event.getRecurrenceId() == null) {
+                // Multiple revisions of the same series leave the original start ambiguous.
+                event.getUid().map(Uid::getValue).ifPresent(uid ->
+                        masters.merge(uid, Optional.of(event), (a, b) -> Optional.empty()));
+            }
+        }
+        for (var event : events) {
+            var recurrenceId = event.getRecurrenceId();
+            if (recurrenceId == null) {
+                continue;
+            }
+            var master = event.getUid().map(Uid::getValue).flatMap(uid -> masters.getOrDefault(uid, Optional.empty()));
+            var start = master.orElse(event).getStartDate();
+            if (start.isPresent() && mismatchedRecurrenceType(start.get(), recurrenceId)) {
+                // Without a unique master, the exception's DTSTART is only a hint.
+                boolean warn = master.isEmpty()
+                        || CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION);
+                result.getEntries().add(new ValidationEntry(
+                        "RECURRENCE-ID and DTSTART differ in value type or floating time",
+                        warn ? ValidationEntry.Severity.WARNING : ValidationEntry.Severity.ERROR, Component.VEVENT));
+            }
+        }
+    }
+
+    private static boolean mismatchedRecurrenceType(DateProperty<?> start, DateProperty<?> recurrenceId) {
+        try {
+            var date = start.getDate();
+            var id = recurrenceId.getDate();
+            if (date == null || id == null) {
+                return false;
+            }
+            return TemporalAdapter.isDateTimePrecision(date) != TemporalAdapter.isDateTimePrecision(id)
+                    || TemporalAdapter.isFloating(date) != TemporalAdapter.isFloating(id);
+        } catch (DateTimeException e) {
+            // An unresolvable TZID is reported by property validation.
+            return false;
+        }
     }
 
     /**
