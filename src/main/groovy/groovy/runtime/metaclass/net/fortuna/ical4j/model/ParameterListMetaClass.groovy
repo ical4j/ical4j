@@ -18,7 +18,7 @@ class ParameterListMetaClass extends DelegatingMetaClass {
     @Override
     Object getProperty(Object object, String property) {
         if (hasProperty(object, property)) {
-            return super.getProperty(object, property)
+            return getAdaptee().getProperty(object, property)
         }
         return object.get(property)
     }
@@ -26,7 +26,8 @@ class ParameterListMetaClass extends DelegatingMetaClass {
     @Override
     void setProperty(Object object, String property, Object newValue) {
         if (hasProperty(object, property)) {
-            super.setProperty(object, property, newValue)
+            getAdaptee().setProperty(object, property, newValue)
+            return
         }
         object.replace(newValue)
     }
