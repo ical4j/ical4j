@@ -2,12 +2,18 @@ package net.fortuna.ical4j.model;
 
 import org.jspecify.annotations.Nullable;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
+import java.time.temporal.TemporalQueries;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -148,13 +154,7 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
 
             // allow for recurrence rules that start prior to the specified period
             // but still intersect with it..
-            final Temporal startMinusDuration;
-            if (effectiveDuration instanceof Duration && !bounds.getStart().isSupported(ChronoUnit.SECONDS)) {
-                // a date-only period cannot subtract a time-based amount; widen by whole days instead (#736)..
-                startMinusDuration = bounds.getStart().minus(((Duration) effectiveDuration).toDays() + 1, ChronoUnit.DAYS);
-            } else {
-                startMinusDuration = bounds.getStart().minus(effectiveDuration);
-            }
+            final Temporal startMinusDuration = searchStart(startDate, bounds.getStart(), effectiveDuration);
 
             // add recurrence rules..
             if (!recurrenceRules.isEmpty()) {
@@ -195,6 +195,55 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
             }
 
             return recurrenceSet;
+        }
+
+        private static Temporal searchStart(Temporal seed, Temporal from, TemporalAmount duration) {
+            if (duration instanceof Duration && !from.isSupported(ChronoUnit.SECONDS)) {
+                // A date-only bound cannot subtract a time-based amount (#736).
+                return from.minus(((Duration) duration).toDays() + 1, ChronoUnit.DAYS);
+            }
+            if (duration instanceof java.time.Period && seed.isSupported(ChronoField.INSTANT_SECONDS)
+                    && from.isSupported(ChronoField.INSTANT_SECONDS)) {
+                java.time.Period period = (java.time.Period) duration;
+                if (period.getYears() == 0 && period.getMonths() == 0 && period.getDays() > 0) {
+                    return daySearchStart(Instant.from(from), period.getDays(), seed.query(TemporalQueries.zone()));
+                }
+            }
+            return from.minus(duration);
+        }
+
+        private static Instant daySearchStart(Instant from, int days, @Nullable ZoneId zone) {
+            Instant nominal = from.minus(days, ChronoUnit.DAYS);
+            if (zone == null || zone.getRules().isFixedOffset()) {
+                return nominal;
+            }
+            // A nominal day lasts longer than 24 hours if the start offset exceeds the end offset.
+            // The difference between any two offsets bounds how far either endpoint can lie outside
+            // the UTC estimate. Inspect only these short windows, even for a multi-week event.
+            int span = ZoneOffset.MAX.getTotalSeconds() - ZoneOffset.MIN.getTotalSeconds();
+            Instant earliest = nominal.isBefore(Instant.MIN.plusSeconds(span))
+                    ? Instant.MIN : nominal.minusSeconds(span);
+            ZoneRules rules = zone.getRules();
+            try {
+                int startOffset = offsetsBetween(rules, earliest, nominal).getMax();
+                // Use the pre-gap offset when adding days rolls a missing local end time forward.
+                int endOffset = offsetsBetween(rules, from.minusSeconds(span), from.plusSeconds(span)).getMin();
+                return nominal.minusSeconds(Math.max(0, startOffset - endOffset));
+            } catch (DateTimeException outsideZoneRange) {
+                // Instant spans a wider range than the civil dates used by zone rules.
+                return earliest;
+            }
+        }
+
+        private static IntSummaryStatistics offsetsBetween(ZoneRules rules, Instant from, Instant to) {
+            IntSummaryStatistics offsets = new IntSummaryStatistics();
+            offsets.accept(rules.getOffset(from).getTotalSeconds());
+            for (ZoneOffsetTransition change = rules.nextTransition(from);
+                    change != null && !change.getInstant().isAfter(to);
+                    change = rules.nextTransition(change.getInstant())) {
+                offsets.accept(change.getOffsetAfter().getTotalSeconds());
+            }
+            return offsets;
         }
 
         /**
