@@ -146,7 +146,8 @@ public class HCalendarParser implements CalendarParser {
     private static final XPathExpression XPATH_SEQUENCE;
     private static final XPathExpression XPATH_ATTACH;
     // SimpleDateFormat is not thread-safe, so a new instance is created for each value rather than
-    // sharing one between concurrent parses..
+    // sharing one between concurrent parses. Each is built with Locale.ROOT, as the default locale
+    // decides the calendar system a year is read in..
     private static final String HCAL_DATE_PATTERN = "yyyy-MM-dd";
     private static final String HCAL_DATE_TIME_PATTERN = "yyyy-MM-dd'T'HH:mm:ssz";
 
@@ -515,7 +516,7 @@ public class HCalendarParser implements CalendarParser {
             } catch (ParseException e) {
                 LOG.warn("Caught exception", e);
             }
-            return new Date(new SimpleDateFormat(HCAL_DATE_PATTERN).parse(original));
+            return new Date(new SimpleDateFormat(HCAL_DATE_PATTERN, Locale.ROOT).parse(original));
         }
 
         try {
@@ -546,7 +547,7 @@ public class HCalendarParser implements CalendarParser {
             normalized = original;
         }
 
-        var dt = new DateTime(new SimpleDateFormat(HCAL_DATE_TIME_PATTERN).parse(normalized));
+        var dt = new DateTime(new SimpleDateFormat(HCAL_DATE_TIME_PATTERN, Locale.ROOT).parse(normalized));
 
         // hCalendar does not specify a representation for timezone ids
         // or any other sort of timezone information. the best it does is

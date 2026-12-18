@@ -38,6 +38,7 @@ import net.fortuna.ical4j.util.TimeZones;
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Locale;
 import java.util.TimeZone;
 
 
@@ -179,7 +180,7 @@ public class Date extends Iso8601 {
         	setTime(getFormat().parse(value).getTime());
         } catch (ParseException pe) {
         	if (CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_VCARD_COMPATIBILITY)) {
-                final DateFormat parseFormat = new SimpleDateFormat(VCARD_PATTERN);
+                final DateFormat parseFormat = new SimpleDateFormat(VCARD_PATTERN, Locale.ROOT);
                 parseFormat.setTimeZone(TimeZones.getDateTimeZone());
                 setTime(parseFormat.parse(value).getTime());
         	}
@@ -196,7 +197,7 @@ public class Date extends Iso8601 {
      */
     public Date(String value, String pattern) throws ParseException {
         super(DEFAULT_PATTERN, Dates.PRECISION_DAY, TimeZones.getDateTimeZone());
-        final DateFormat parseFormat = new SimpleDateFormat(pattern);
+        final DateFormat parseFormat = new SimpleDateFormat(pattern, Locale.ROOT);
         parseFormat.setTimeZone(TimeZones.getDateTimeZone());
         setTime(parseFormat.parse(value).getTime());
     }
