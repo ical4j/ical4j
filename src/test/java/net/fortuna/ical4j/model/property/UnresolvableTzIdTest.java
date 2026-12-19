@@ -302,8 +302,12 @@ public class UnresolvableTzIdTest {
         RDate<?> rDate = new RDate<>(new ParameterList(List.of(Value.PERIOD, new TzId("Unknown"))),
                 "20260610T120000/PT1H");
 
+        assertThrows(DateTimeException.class, rDate::getPeriods);
         assertEquals("20260610T120000/PT1H", rDate.getValue());
         assertUnresolvableTzIdReported(rDate.validate());
+
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION, true);
+        assertInstanceOf(LocalDateTime.class, rDate.getPeriods().orElseThrow().iterator().next().getStart());
     }
 
     private static void assertUnresolvableTzIdReported(ValidationResult result) {
