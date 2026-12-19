@@ -219,7 +219,8 @@ public class VTimeZone extends CalendarComponent implements Prototype<VTimeZone>
         OffsetDateTime latestOnset = null;
         for (final var observance : observances) {
             final var onset = observance.getLatestOnset(date);
-            if (latestOnset == null || (onset != null && onset.isAfter(latestOnset))) {
+            // an observance without an onset by the specified date does not apply
+            if (onset != null && (latestOnset == null || onset.isAfter(latestOnset))) {
                 latestOnset = onset;
                 latestObservance = observance;
             }

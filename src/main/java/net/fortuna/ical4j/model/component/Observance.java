@@ -149,12 +149,11 @@ public abstract class Observance extends Component implements TimeZonePropertyAc
 
         TzOffsetFrom offsetFrom = getRequiredProperty(TZOFFSETFROM);
 
-        var offsetDate = LocalDateTime.ofInstant(Instant.from(date), ZoneOffset.UTC).atOffset(
-                offsetTo.getOffset());
+        // the specified instant, compared with each onset as an instant
+        var offsetDate = Instant.from(date).atOffset(offsetTo.getOffset());
 
-        // get first onset without applying TZFROM offset as this may lead to a day boundary
-        // change which would be incompatible with BYDAY RRULES
-        // we will have to add the offset to all cacheable onsets
+        // onsets are local times at TZOFFSETFROM (RFC 5545 section 3.6.5); RRULE onsets are generated from the
+        // initial onset as a seed, so a BYDAY rule is applied to the local date of each onset
 
         if (initialOnset == null) {
             try {
@@ -202,8 +201,12 @@ public abstract class Observance extends Component implements TimeZonePropertyAc
                     cacheableOnsets.add(rdateOnset);
                 }
             } else {
-                for (final var rdateDate : rdate.getDates()) {
-                    final var rdateOnset = rdateDate.atOffset(offsetFrom.getOffset());
+                for (final Temporal rdateDate : ((RDate<?>) rdate).getDates()) {
+                    // RDATE values are DATE-TIME (RFC 5545 section 3.6.5); a DATE is taken as the start of that day,
+                    // as for DTSTART above
+                    final var rdateOnset = (rdateDate.isSupported(ChronoField.HOUR_OF_DAY)
+                            ? LocalDateTime.from(rdateDate) : LocalDate.from(rdateDate).atStartOfDay())
+                            .atOffset(offsetFrom.getOffset());
                     if (!rdateOnset.isAfter(offsetDate) && rdateOnset.isAfter(onset)) {
                         onset = rdateOnset;
                     }
@@ -240,7 +243,7 @@ public abstract class Observance extends Component implements TimeZonePropertyAc
                         + "the cap may be inaccurate", MAX_RECURRENCE_ONSETS);
             }
             for (final Temporal recurDate : recurrenceDates) {
-                final var rruleOnset = OffsetDateTime.from(recurDate).plusSeconds(offsetFrom.getOffset().getTotalSeconds());
+                final var rruleOnset = OffsetDateTime.from(recurDate);
                 if (!rruleOnset.isAfter(offsetDate) && rruleOnset.isAfter(onset)) {
                     onset = rruleOnset;
                 }

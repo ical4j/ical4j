@@ -201,8 +201,26 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
         this.start = start;
         this.duration = duration;
         //noinspection unchecked
-        this.end = (T) start.plus(duration.getDuration());
+        this.end = (T) plus(start, duration.getDuration());
         this.dateFormat = dateFormat;
+    }
+
+    /**
+     * Adds a duration to a start. A DATE start cannot take a time-based duration (such as DURATION:PT1H on an all-day
+     * occurrence, or RDATE;VALUE=PERIOD:20240101/PT1H): its end is the date the duration reaches, rounded up to a
+     * whole day.
+     */
+    private static Temporal plus(Temporal start, TemporalAmount amount) {
+        if (start instanceof LocalDate && amount instanceof java.time.Duration) {
+            final long seconds = ((java.time.Duration) amount).getSeconds();
+            final long nanos = ((java.time.Duration) amount).getNano();
+            long days = Math.floorDiv(seconds, 86400L);
+            if (Math.floorMod(seconds, 86400L) != 0 || nanos != 0) {
+                days++;
+            }
+            return ((LocalDate) start).plusDays(days);
+        }
+        return start.plus(amount);
     }
 
     /**
@@ -221,10 +239,17 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
         } catch (DateTimeParseException e) {
             return new Period<>(start, parseDuration(value), CalendarDateFormat.from(start));
         }
+        if (TemporalAdapter.isDateTimePrecision(start) != TemporalAdapter.isDateTimePrecision(end)) {
+            // no duration between a DATE and a DATE-TIME (RFC 5545 section 3.3.9 periods are DATE-TIME)
+            throw new DateTimeParseException("Period start and end must both be DATE or both DATE-TIME", value, 0);
+        }
         return new Period<>(start, end, CalendarDateFormat.from(start));
     }
 
     private static <T extends Temporal> T parseStartDate(String value) throws DateTimeParseException {
+        if (value.indexOf('/') < 0) {
+            throw new DateTimeParseException("Period must be of the form start/end or start/duration", value, 0);
+        }
         TemporalAdapter<T> parsedValue = TemporalAdapter.parse(value.substring(0, value.indexOf('/')));
         return parsedValue.getTemporal();
     }
@@ -422,10 +447,10 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
 
     String toString(CalendarDateFormat dateFormat) {
         final var b = new StringBuilder();
-        b.append(dateFormat.format(getStart()));
+        b.append(format(dateFormat, null, getStart()));
         b.append('/');
         if (duration == null) {
-            b.append(dateFormat.format(getEnd()));
+            b.append(format(dateFormat, null, getEnd()));
         } else {
             b.append(duration);
         }
@@ -443,14 +468,32 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
 
     String toString(CalendarDateFormat dateFormat, ZoneId zoneId) {
         final var b = new StringBuilder();
-        b.append(dateFormat.format(getStart(), zoneId));
+        b.append(format(dateFormat, zoneId, getStart()));
         b.append('/');
         if (duration == null) {
-            b.append(dateFormat.format(getEnd(), zoneId));
+            b.append(format(dateFormat, zoneId, getEnd()));
         } else {
             b.append(duration);
         }
         return b.toString();
+    }
+
+    /**
+     * Formats one date of the period in its own form: a DATE, a UTC or numeric-offset DATE-TIME (written in UTC) and
+     * a floating DATE-TIME are written as such whatever the preferred format, which applies to zoned values only. The
+     * start and end of a period may differ in type, and a list's preferred format is not that of every period.
+     */
+    private static String format(CalendarDateFormat dateFormat, @Nullable ZoneId zoneId, Temporal temporal) {
+        if (!TemporalAdapter.isDateTimePrecision(temporal)) {
+            return CalendarDateFormat.DATE_FORMAT.format(temporal);
+        } else if (TemporalAdapter.isUtc(temporal) || temporal instanceof OffsetDateTime) {
+            return CalendarDateFormat.UTC_DATE_TIME_FORMAT.format(temporal);
+        } else if (temporal instanceof LocalDateTime) {
+            return CalendarDateFormat.FLOATING_DATE_TIME_FORMAT.format(temporal);
+        } else if (zoneId != null) {
+            return dateFormat.format(temporal, zoneId);
+        }
+        return dateFormat.format(temporal);
     }
 
     /**

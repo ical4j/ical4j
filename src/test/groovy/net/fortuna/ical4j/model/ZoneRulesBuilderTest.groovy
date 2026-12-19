@@ -112,6 +112,72 @@ class ZoneRulesBuilderTest extends Specification {
         'Europe/Istanbul'       | '2026-07-01T12:00:00Z'    | '+03:00'
     }
 
+    @Unroll
+    def 'a repeated STANDARD onset sets the standard offset at the transition instant in #tzId on #whenUtc'() {
+        given:
+        def rules = TimeZoneRegistry.getGlobalZoneId(tzId).rules
+        def instant = Instant.parse(whenUtc)
+
+        expect:
+        rules.getOffset(instant) == ZoneOffset.of(wall)
+        rules.getStandardOffset(instant) == ZoneOffset.of(standard)
+        rules.getDaylightSavings(instant) == Duration.ofHours(savings)
+        rules.isDaylightSavings(instant) == (savings != 0)
+
+        where:
+        tzId              | whenUtc                | wall     | standard | savings
+        'Europe/Moscow'   | '2014-10-25T21:59:59Z' | '+04:00' | '+04:00' | 0
+        'Europe/Moscow'   | '2014-10-25T22:00:00Z' | '+03:00' | '+03:00' | 0
+        'Europe/Istanbul' | '2016-09-06T20:59:59Z' | '+03:00' | '+02:00' | 1
+        'Europe/Istanbul' | '2016-09-06T21:00:00Z' | '+03:00' | '+03:00' | 0
+        'Asia/Almaty'     | '2024-02-29T17:59:59Z' | '+06:00' | '+06:00' | 0
+        'Asia/Almaty'     | '2024-02-29T18:00:00Z' | '+05:00' | '+05:00' | 0
+    }
+
+    def 'STANDARD onsets from recurring rules and explicit dates are applied in chronological order'() {
+        given:
+        def calendar = new CalendarBuilder().build(new StringReader('''BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ical4j//test//EN
+BEGIN:VTIMEZONE
+TZID:Test/Interleaved
+BEGIN:STANDARD
+DTSTART:20000101T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+RRULE:FREQ=YEARLY;UNTIL=20020101T010000Z
+RDATE:20991001T030000
+END:STANDARD
+BEGIN:STANDARD
+DTSTART:20010601T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0200
+RDATE:20990601T020000
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:20000301T020000
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+RRULE:FREQ=YEARLY;UNTIL=20030301T010000Z
+END:DAYLIGHT
+END:VTIMEZONE
+END:VCALENDAR'''))
+        def rules = new ZoneRulesBuilder().vTimeZone(calendar.getComponent('VTIMEZONE').get()).build()
+
+        expect:
+        rules.getStandardOffset(Instant.parse('2001-08-01T00:00:00Z')) == ZoneOffset.ofHours(2)
+        rules.getStandardOffset(Instant.parse('2002-01-01T01:00:00Z')) == ZoneOffset.ofHours(1)
+        rules.isDaylightSavings(Instant.parse('2099-05-31T23:59:59Z'))
+        !rules.isDaylightSavings(Instant.parse('2099-06-01T00:00:00Z'))
+        rules.getOffset(Instant.parse('2099-06-01T00:00:00Z')) == ZoneOffset.ofHours(2)
+
+        and: 'a future RDATE outside the wall transition history cannot introduce daylight saving on its own'
+        def october = Instant.parse('2099-10-01T01:00:00Z')
+        rules.getOffset(october) == ZoneOffset.ofHours(2)
+        rules.getStandardOffset(october) == ZoneOffset.ofHours(2)
+        !rules.isDaylightSavings(october)
+    }
+
     def 'build DST transitions from non-recurring (single date-time) observances'() {
         given: 'a VTIMEZONE whose DAYLIGHT/STANDARD observances are one-off transitions (no RRULE)'
         // This is the form emitted by some clients (e.g. Apple/iCloud) - see issue #793.
@@ -455,5 +521,64 @@ END:VCALENDAR"""
 
         where:
         freq << ['HOURLY', 'MINUTELY', 'SECONDLY']
+    }
+
+    def 'day #dayOfMonth in #month with day-of-week #dayOfWeek resolves to indicator #expected'() {
+        expect:
+        ZoneRulesBuilder.transitionDayIndicator(month, dayOfMonth, dayOfWeek) == expected
+
+        where:
+        month                    | dayOfMonth | dayOfWeek        | expected
+        java.time.Month.MARCH    | 12         | null             | 12
+        java.time.Month.FEBRUARY | 28         | null             | 28
+        java.time.Month.FEBRUARY | 29         | null             | null    // only in leap years
+        java.time.Month.FEBRUARY | 30         | null             | null
+        java.time.Month.JUNE     | 31         | null             | null
+        java.time.Month.JUNE     | 30         | null             | 30
+        java.time.Month.MARCH    | -1         | null             | -1
+        java.time.Month.MARCH    | -30        | null             | 2
+        java.time.Month.JUNE     | -31        | null             | null
+        java.time.Month.FEBRUARY | -29        | null             | null
+        java.time.Month.FEBRUARY | 0          | null             | null
+        java.time.Month.FEBRUARY | 30         | DayOfWeek.SUNDAY | -1
+        java.time.Month.JUNE     | 31         | DayOfWeek.SUNDAY | -1
+        java.time.Month.MARCH    | 30         | DayOfWeek.SUNDAY | 30    // exists every year: the first Sunday on or after it
+        java.time.Month.MARCH    | 12         | DayOfWeek.SUNDAY | 12
+        java.time.Month.MARCH    | -30        | DayOfWeek.SUNDAY | 2
+        java.time.Month.FEBRUARY | -29        | DayOfWeek.SUNDAY | 1
+    }
+
+    def 'an observance RRULE on a day its month lacks builds rules that answer future instants: #rrule'() {
+        given:
+        def cal = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ical4j//test//EN
+BEGIN:VTIMEZONE
+TZID:X-Fuzz/2
+BEGIN:STANDARD
+DTSTART:$dtstart
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+RRULE:$rrule
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR"""
+
+        when:
+        def calendar = new CalendarBuilder().build(new StringReader(cal))
+        def zonerules = new ZoneRulesBuilder().vTimeZone(calendar.getComponent('VTIMEZONE').get()).build()
+
+        then: 'every future year resolves, and the offset after any transition is TZOFFSETTO'
+        (2027..2040).every { year ->
+            zonerules.getOffset(Instant.parse("${year}-12-01T00:00:00Z")) == ZoneOffset.ofHours(1)
+        }
+
+        where:
+        dtstart           | rrule
+        '20250101T020000' | 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30'
+        '20250101T020000' | 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29'
+        '20250131T020000' | 'FREQ=YEARLY;BYMONTH=6'
+        '19960331T020000' | 'FREQ=YEARLY;BYMONTH=6;BYDAY=0SU'
+        '20250101T020000' | 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;BYDAY=SU'
     }
 }

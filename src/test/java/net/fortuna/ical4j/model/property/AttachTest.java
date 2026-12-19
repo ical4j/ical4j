@@ -233,6 +233,39 @@ public class AttachTest {
         }
     }
 
+    /**
+     * The attachment is the bytes remaining in the buffer, not its whole backing array. The usual NIO
+     * read idiom (allocate, read, flip) leaves a buffer whose capacity is larger than its limit, and a
+     * wrapped range is a window onto a larger array, so writing the array out emitted bytes the buffer
+     * never covered: whatever an earlier read left in a reused buffer, or the neighbouring data of a
+     * shared one.
+     */
+    @Test
+    void binary_data_covers_only_the_bytes_remaining_in_the_buffer() {
+        var reused = ByteBuffer.allocate(32);
+        reused.put("secret from an earlier read".getBytes(StandardCharsets.US_ASCII));
+        reused.clear();
+        reused.put("hello".getBytes(StandardCharsets.US_ASCII));
+        reused.flip();
+
+        var attach = new Attach(reused);
+        assertArrayEquals("hello".getBytes(StandardCharsets.US_ASCII), attach.getBinaryData());
+        assertEquals("aGVsbG8=", attach.getValue());
+
+        var shared = "0123456789".getBytes(StandardCharsets.US_ASCII);
+        var window = new Attach(ByteBuffer.wrap(shared, 3, 4));
+        assertArrayEquals("3456".getBytes(StandardCharsets.US_ASCII), window.getBinaryData());
+
+        // reading the data must not move the buffer's position, so a second read gives the same bytes..
+        var direct = ByteBuffer.allocateDirect(8);
+        direct.put("12345678".getBytes(StandardCharsets.US_ASCII));
+        direct.position(2);
+        direct.limit(6);
+        var partial = new Attach(direct);
+        assertArrayEquals("3456".getBytes(StandardCharsets.US_ASCII), partial.getBinaryData());
+        assertArrayEquals("3456".getBytes(StandardCharsets.US_ASCII), partial.getBinaryData());
+    }
+
     private static String calendarWithAttachment(byte[] data) {
         return new Calendar().withDefaults().withProdId("-//test//EN")
                 .withComponent(new VEvent().withProperty(new Uid("attach@test"))

@@ -1,0 +1,38 @@
+name: Label pull request
+
+# Labels a pull request from its conventional title prefix, so the generated release notes
+# (.github/release.yml) put it in the right category. Labels are only ever added.
+#
+# pull_request_target lets this label pull requests from forks. It is safe here because the job
+# checks out no code and runs nothing from the pull request: the title is read from an
+# environment variable and only used to choose a label.
+
+on:
+  pull_request_target:
+    types: [ opened, edited, reopened ]
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Add label for title prefix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          prefix=$(printf '%s' "$TITLE" | sed -nE 's/^([A-Za-z]+)(\([^)]*\))?!?:.*/\1/p' | tr '[:upper:]' '[:lower:]')
+          case "$prefix" in
+            fix) label=bug ;;
+            feat) label=enhancement ;;
+            deps) label=dependencies ;;
+            security) label=security ;;
+            build|ci|docs|test|refactor|perf|chore) label=task ;;
+            *) echo "No conventional prefix in title; not labelling"; exit 0 ;;
+          esac
+          gh pr edit "$NUMBER" --add-label "$label"

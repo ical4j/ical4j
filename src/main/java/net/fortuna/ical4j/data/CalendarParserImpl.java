@@ -34,11 +34,14 @@ package net.fortuna.ical4j.data;
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.util.CompatibilityHints;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.net.URISyntaxException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 
 /**
@@ -53,6 +56,12 @@ import java.text.MessageFormat;
  * @author Ben Fortuna
  */
 public class CalendarParserImpl implements CalendarParser {
+
+    /**
+     * The default charset for an iCalendar object is UTF-8 - RFC5545 section 3.1.4.
+     */
+    private static final Charset DEFAULT_CHARSET = StandardCharsets.UTF_8;
+
 	private static final int IGNORE_BEGINNING_NON_WORD_COUNT = 10;
 	
     private static final int WORD_CHAR_START = 32;
@@ -95,7 +104,7 @@ public class CalendarParserImpl implements CalendarParser {
     @Override
     public final void parse(final InputStream in, final ContentHandler handler)
             throws IOException, ParserException {
-        parse(new InputStreamReader(in), handler);
+        parse(new InputStreamReader(in, DEFAULT_CHARSET), handler);
     }
 
     /**
@@ -209,18 +218,22 @@ public class CalendarParserImpl implements CalendarParser {
 
             assertToken(tokeniser, in, StreamTokenizer.TT_WORD);
 
-            while (/*
-                     * !Component.BEGIN.equals(tokeniser.sval) &&
-                     */!Component.END.equals(tokeniser.sval)) {
+            while (!isDelimiter(tokeniser.sval, Component.END)) {
                 // check for timezones observances or vevent/vtodo alarms..
-                if (Component.BEGIN.equals(tokeniser.sval)) {
+                if (isDelimiter(tokeniser.sval, Component.BEGIN)) {
                     componentParser.parse(tokeniser, in, handler);
                 } else if (tokeniser.ttype == StreamTokenizer.TT_WORD) {
                     // a quoted string also sets sval, but is never a valid property name and its
                     // backslash escapes are decoded by the tokeniser (e.g. \r\n)..
                     propertyParser.parse(tokeniser, in, handler);
                 } else if (absorbWhitespaceEnabled) {
-                    absorbWhitespace(tokeniser, in);
+                    if (tokeniser.ttype == StreamTokenizer.TT_EOL) {
+                        absorbWhitespace(tokeniser, in);
+                    } else {
+                        // a line that does not start with a name is dropped whole: reading on from its next word
+                        // would turn text after a quoted name into a property..
+                        skipLine(tokeniser, in);
+                    }
                 } else {
                     throw new ParserException("Invalid property name", getLineNumber(tokeniser, in));
                 }
@@ -249,15 +262,42 @@ public class CalendarParserImpl implements CalendarParser {
                            final ContentHandler handler) throws IOException, ParserException,
                 URISyntaxException {
 
-            final var name = tokeniser.sval;
+            // trailing whitespace is a word character to the tokeniser, so strip it from the name (as for
+            // component names, #175)..
+            final var name = tokeniser.sval.stripTrailing();
             // debugging..
             if (log.isTraceEnabled()) {
                 log.trace(MessageFormat.format(PARSE_DEBUG_MESSAGE, name));
             }
 
+            // a line that is not a content line (e.g. a continuation that is not a valid fold) has a name that
+            // could not be written back as the same line, so it is never taken as a property..
+            if (!isValidPropertyName(name)) {
+                if (absorbWhitespaceEnabled) {
+                    skipLine(tokeniser, in);
+                    return;
+                }
+                throw new ParserException("Invalid property name [" + name + "]", getLineNumber(tokeniser, in));
+            }
+
             handler.startProperty(name);
 
             paramListParser.parse(tokeniser, in, handler);
+
+            // contentline = name *(";" param ) ":" value CRLF (RFC 5545 section 3.1). Without the colon the
+            // value would be read from wherever the parameter list stopped, up to the next line when it ended
+            // the line, so the next property would be swallowed..
+            if (tokeniser.ttype != ':') {
+                if (absorbWhitespaceEnabled) {
+                    // skip the line, leaving the property unfinished: the next startProperty discards it..
+                    if (tokeniser.ttype != StreamTokenizer.TT_EOL) {
+                        skipLine(tokeniser, in);
+                    }
+                    return;
+                }
+                throw new ParserException(MessageFormat.format(UNEXPECTED_TOKEN_MESSAGE, ':',
+                        tokeniser.ttype), getLineNumber(tokeniser, in));
+            }
 
             // it appears that control tokens (ie. ':') are allowed
             // after the first instance on a line is used.. as such
@@ -343,36 +383,81 @@ public class CalendarParserImpl implements CalendarParser {
 
             final var paramValue = new StringBuilder();
 
-            // preserve quote chars..
-            if (nextToken(tokeniser, in) == '"') {
-                paramValue.append('"');
-                paramValue.append(tokeniser.sval);
-                paramValue.append('"');
-            } else if (tokeniser.sval != null) {
-                paramValue.append(tokeniser.sval);
-                // check for additional words to account for equals (=) in param-value
-                int nextToken = nextToken(tokeniser, in);
-
-                while (nextToken != ';' && nextToken != ':' && nextToken != ','
-                        || isEscapedSemicolon(nextToken, paramValue)) {
-
-                    if (tokeniser.ttype == StreamTokenizer.TT_WORD) {
-                        paramValue.append(tokeniser.sval);
-                    } else {
-                        paramValue.append((char) tokeniser.ttype);
-                    }
-
-                    nextToken = nextToken(tokeniser, in);
+            // a quoted value is read token by token rather than with the tokeniser's quote handling, which
+            // decodes C-style escapes: a backslash is a literal character of a quoted-string (RFC 5545
+            // section 3.1), so CN="C:\" must not escape its closing quote and swallow the next content line.
+            // A comma separates the values of a multi-valued parameter (MEMBER, DELEGATED-TO), so it is read
+            // as a token of its own..
+            tokeniser.ordinaryChar('"');
+            tokeniser.ordinaryChar(',');
+            try {
+                // param = param-name "=" param-value *("," param-value)
+                parseValue(tokeniser, in, paramValue);
+                while (nextToken(tokeniser, in) == ',') {
+                    paramValue.append(',');
+                    parseValue(tokeniser, in, paramValue);
                 }
                 tokeniser.pushBack();
-            } else { //if (tokeniser.sval == null) {
-                tokeniser.pushBack();
+            } finally {
+                tokeniser.wordChars(',', ',');
+                tokeniser.quoteChar('"');
             }
 
             try {
                 handler.parameter(paramName, paramValue.toString());
             } catch (ClassCastException cce) {
                 throw new ParserException("Error parsing parameter", getLineNumber(tokeniser, in), cce);
+            }
+        }
+
+        /**
+         * Appends one param-value, quoted (with its quotes) or not, to the parameter value.
+         */
+        private void parseValue(final StreamTokenizer tokeniser, Reader in, final StringBuilder paramValue)
+                throws IOException, ParserException {
+
+            int nextToken = nextToken(tokeniser, in);
+            if (nextToken == '"') {
+                paramValue.append('"');
+                nextToken = nextToken(tokeniser, in);
+                while (nextToken != '"' && nextToken != StreamTokenizer.TT_EOL) {
+                    appendToken(tokeniser, paramValue);
+                    nextToken = nextToken(tokeniser, in);
+                }
+                if (nextToken == StreamTokenizer.TT_EOL) {
+                    // an unterminated quoted-string ends at the end of the line, as it did with the
+                    // tokeniser's quote handling..
+                    tokeniser.pushBack();
+                }
+                paramValue.append('"');
+            } else if (nextToken != ';' && nextToken != ':' && nextToken != ','
+                    && nextToken != StreamTokenizer.TT_EOL) {
+                // a word, or an ordinary character such as a control character (U+0015..U+001F) or "=", which
+                // begins the value as well: taking the value as empty here would leave its text to be read as
+                // the start of the property value..
+                appendToken(tokeniser, paramValue);
+                // check for additional words to account for equals (=) in param-value
+                nextToken = nextToken(tokeniser, in);
+
+                // note: a line break does not end an unquoted value, as some producers write one raw in a
+                // value (e.g. the address in Apple's X-APPLE-STRUCTURED-LOCATION X-TITLE)..
+                while (nextToken != ';' && nextToken != ':' && nextToken != ','
+                        || isEscapedSemicolon(nextToken, paramValue)) {
+
+                    appendToken(tokeniser, paramValue);
+                    nextToken = nextToken(tokeniser, in);
+                }
+                tokeniser.pushBack();
+            } else {
+                tokeniser.pushBack();
+            }
+        }
+
+        private void appendToken(final StreamTokenizer tokeniser, final StringBuilder paramValue) {
+            if (tokeniser.ttype == StreamTokenizer.TT_WORD) {
+                paramValue.append(tokeniser.sval);
+            } else {
+                paramValue.append((char) tokeniser.ttype);
             }
         }
 
@@ -403,7 +488,7 @@ public class CalendarParserImpl implements CalendarParser {
                            final ContentHandler handler) throws IOException,
                 URISyntaxException, ParserException {
 
-            while (Component.BEGIN.equals(tokeniser.sval)) {
+            while (isDelimiter(tokeniser.sval, Component.BEGIN)) {
                 componentParser.parse(tokeniser, in, handler);
                 absorbWhitespace(tokeniser, in);
                 nextToken(tokeniser, in, false);
@@ -584,6 +669,42 @@ public class CalendarParserImpl implements CalendarParser {
             }
         }
         return tokeniser.sval;
+    }
+
+    /**
+     * A BEGIN or END line read as a property is built as a property of that name, which is written back out as a
+     * delimiter, so the calendar that is written has a different component structure from the one that was parsed.
+     * The name is matched as RFC 5545 section 3.1 defines it: names are case-insensitive, and trailing whitespace
+     * is a word character to the tokeniser, as for component names (#175).
+     *
+     * @param sval      a token read by the tokeniser
+     * @param delimiter {@link Component#BEGIN} or {@link Component#END}
+     * @return true if the token is that delimiter
+     */
+    private static boolean isDelimiter(final @Nullable String sval, final String delimiter) {
+        return sval != null && delimiter.equalsIgnoreCase(sval.stripTrailing());
+    }
+
+    /**
+     * @param name a property name read by the tokeniser
+     * @return true if the name can be the name of a content line: not empty, and without whitespace, control
+     * characters or a DQUOTE, all of which the tokeniser accepts in a word but which would not be written back
+     * as the same line
+     */
+    private static boolean isValidPropertyName(final String name) {
+        return !name.isEmpty() && name.chars().noneMatch(c -> c <= ' ' || c == '"' || c == 0x7F);
+    }
+
+    /**
+     * Skips the remaining tokens of the current line, up to and including its end.
+     */
+    private void skipLine(final StreamTokenizer tokeniser, Reader in) throws IOException, ParserException {
+        if (log.isWarnEnabled()) {
+            log.warn("Skipping a line that is not a valid content line, at line {}", getLineNumber(tokeniser, in));
+        }
+        while (nextToken(tokeniser, in) != StreamTokenizer.TT_EOL) {
+            // skip..
+        }
     }
 
     /**

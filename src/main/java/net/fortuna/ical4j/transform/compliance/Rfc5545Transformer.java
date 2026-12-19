@@ -119,9 +119,11 @@ public class Rfc5545Transformer implements Transformer<Calendar> {
             if(propertyList.size() <= maxApparitionNumber){
                 return;
             }
-            int toRemove = propertyList.size() - maxApparitionNumber;
-            for(int i = 0; i < toRemove; i++){
-                component.remove(propertyList.get(i));            }
+            // keep the first occurrences, which getProperty and validation read, so the transformation doesn't
+            // change the value a reader saw..
+            for (var exceeding : propertyList.subList(maxApparitionNumber, propertyList.size())) {
+                component.remove(exceeding);
+            }
         }
 
         private static void removeExceededPropertiesForComponent(Component component){

@@ -42,6 +42,7 @@ import net.fortuna.ical4j.util.Uris;
 import net.fortuna.ical4j.validate.ValidationException;
 import net.fortuna.ical4j.validate.ValidationResult;
 import net.fortuna.ical4j.validate.property.DescriptivePropertyValidators;
+import org.apache.commons.codec.BinaryDecoder;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.EncoderException;
 import org.jspecify.annotations.Nullable;
@@ -54,6 +55,7 @@ import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -186,22 +188,21 @@ public class Attach extends Property {
     }
 
     /**
-     * Returns the binary data as a byte array. If the binary data is backed by
-     * an array, it returns that array directly. Otherwise, it creates a new
-     * byte array and copies the data from the ByteBuffer.
+     * Returns the binary data as a byte array. The array holds the bytes remaining in the backing
+     * {@link ByteBuffer}, and only those: a buffer may be a window onto a larger array, and the bytes
+     * outside the window are not part of the attachment. The buffer's position is left unchanged, so
+     * repeated calls return the same data.
      *
      * @return byte array containing the binary data, or null if no binary data is set
      */
     public byte @Nullable [] getBinaryData() {
         if (binary != null) {
-            if (binary.hasArray()) {
-                return binary.array();
-            } else {
-                byte[] data = new byte[binary.remaining()];
-                binary.get(data);
-                binary.rewind(); // Reset position to the beginning after reading
-                return data;
-            }
+            // read through a duplicate: the buffer is shared with whoever set it (and with any other
+            // thread reading the property), so its position must not move..
+            final var data = binary.duplicate();
+            final byte[] bytes = new byte[data.remaining()];
+            data.get(bytes);
+            return bytes;
         }
         return null;
     }
@@ -273,24 +274,36 @@ public class Attach extends Property {
         // binary..
         Optional<Encoding> encoding = getParameter(Parameter.ENCODING);
         if (encoding.isPresent()) {
-            // binary = Base64.decode(aValue);
+            final BinaryDecoder decoder;
             try {
-                final var decoder = DecoderFactory.getInstance().createBinaryDecoder(encoding.get());
-                byte[] decodedBytes = decoder.decode(aValue.getBytes());
-                binary = buffer(decodedBytes);
+                decoder = DecoderFactory.getInstance().createBinaryDecoder(encoding.get());
             } catch (UnsupportedEncodingException uee) {
-                LOG.error("Error encoding binary data", uee);
+                // 8BIT (RFC 5545 section 3.2.7) and other encodings without a binary decoder leave the value as
+                // it is, so it is a URI, as without an encoding..
+                LOG.debug("No binary decoder for encoding [{}], reading the value as a URI", encoding.get());
+                parseUri(aValue);
+                return;
+            }
+            try {
+                byte[] decodedBytes = decoder.decode(aValue.getBytes(StandardCharsets.UTF_8));
+                binary = buffer(decodedBytes);
+                uri = null;
             } catch (DecoderException de) {
-                LOG.error("Error decoding binary data", de);
+                throw new IllegalArgumentException("Invalid " + encoding.get().getValue() + " value", de);
             }
         }
         // assume URI..
         else {
-            try {
-                uri = Uris.create(aValue);
-            } catch (URISyntaxException e) {
-                throw new IllegalArgumentException(e);
-            }
+            parseUri(aValue);
+        }
+    }
+
+    private void parseUri(final String aValue) {
+        try {
+            uri = Uris.create(aValue);
+            binary = null;
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(e);
         }
     }
 
@@ -307,7 +320,7 @@ public class Attach extends Property {
             try {
                 Encoding encoding = getRequiredParameter(Parameter.ENCODING);
                 final var encoder = EncoderFactory.getInstance().createBinaryEncoder(encoding);
-                return new String(encoder.encode(getBinaryData()));
+                return new String(encoder.encode(getBinaryData()), StandardCharsets.UTF_8);
             } catch (UnsupportedEncodingException | EncoderException uee) {
                 Logger log = LoggerFactory.getLogger(Attach.class);
                 log.error("Error encoding binary data", uee);

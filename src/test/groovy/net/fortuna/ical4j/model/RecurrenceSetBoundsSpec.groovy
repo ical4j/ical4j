@@ -6,6 +6,7 @@ import spock.lang.Specification
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -73,6 +74,21 @@ END:VCALENDAR\r
         new CalendarBuilder().build(new StringReader(ics)).getComponent('VEVENT').get() as VEvent
     }
 
+    static VEvent weekly(String zone, String start, String duration) {
+        event("""BEGIN:VCALENDAR\r
+VERSION:2.0\r
+PRODID:-//ical4j//test//EN\r
+BEGIN:VEVENT\r
+UID:weekly-dst\r
+DTSTAMP:20240101T000000Z\r
+DTSTART;TZID=${zone}:${start}\r
+DURATION:${duration}\r
+RRULE:FREQ=WEEKLY;COUNT=3\r
+END:VEVENT\r
+END:VCALENDAR\r
+""")
+    }
+
     /** occurrence starts normalised to Instant (parsed UTC values are OffsetDateTime) or LocalDate */
     static List starts(Set<Period> periods) {
         periods.collect { it.start instanceof LocalDate ? it.start : Instant.from(it.start) }
@@ -95,6 +111,36 @@ END:VCALENDAR\r
 
         then:
         starts(periods) == [Instant.parse('2024-01-01T00:00:00Z'), Instant.parse('2024-01-02T00:00:00Z')]
+    }
+
+    def 'a PERIOD RDATE overrides the usual duration at the same recurrence start'() {
+        given:
+        def meeting = event(DAILY_UTC.replace('RRULE:FREQ=DAILY', [
+                'RRULE:FREQ=DAILY;COUNT=2',
+                'RDATE:20240103T000000Z',
+                'RDATE;VALUE=PERIOD:20240101T000000Z/PT15M,20240103T000000Z/PT2H'
+        ].join('\r\n')))
+
+        when:
+        def occurrences = meeting.calculateRecurrenceSet(
+                new Period<>(Instant.parse('2024-01-01T00:00:00Z'), Instant.parse('2024-01-04T00:00:00Z')))
+
+        then:
+        occurrences.collect { Instant.from(it.end) } == [
+                Instant.parse('2024-01-01T00:15:00Z'),
+                Instant.parse('2024-01-02T01:00:00Z'),
+                Instant.parse('2024-01-03T02:00:00Z')
+        ]
+    }
+
+    def 'a shortened DTSTART occurrence ends before a query inside its original duration'() {
+        given:
+        def meeting = event(DAILY_UTC.replace('RRULE:FREQ=DAILY',
+                'RDATE;VALUE=PERIOD:20240101T000000Z/20240101T001500Z'))
+
+        expect:
+        meeting.calculateRecurrenceSet(new Period<>(
+                Instant.parse('2024-01-01T00:30:00Z'), Instant.parse('2024-01-01T00:45:00Z'))).empty
     }
 
     def 'date-valued daily event queried for a single day yields one instance'() {
@@ -162,6 +208,38 @@ END:VCALENDAR\r
         starts(event.calculateRecurrenceSet(
                 new Period<>(Instant.parse('2024-01-05T00:00:00Z'), Instant.parse('2024-01-05T00:00:00Z')))) ==
                 [Instant.parse('2024-01-05T00:00:00Z')]
+    }
+
+    def 'absolute bounds find overlapping weekly instances across a clock change'() {
+        given:
+        def meeting = weekly(zone, start, duration)
+        def from = Instant.parse(at)
+        def local = from.atZone(ZoneId.of(zone))
+        def expected = end ? [Instant.parse(end)] : []
+        def ends = { window -> meeting.calculateRecurrenceSet(window).collect { Instant.from(it.end) } }
+
+        expect:
+        ends(new Period<>(from, from.plusSeconds(1))) == expected
+        ends(new Period<>(local, local.plusSeconds(1))) == expected
+
+        where:
+        zone                  | start             | duration | at                     | end
+        'Europe/Berlin'       | '20241019T120000' | 'P1D'    | '2024-10-27T10:30:00Z' | '2024-10-27T11:00:00Z'
+        'Europe/Berlin'       | '20241019T120000' | 'P1D'    | '2024-10-27T11:00:00Z' | null
+        'Europe/Berlin'       | '20241019T120000' | 'PT24H'  | '2024-10-27T10:30:00Z' | null
+        'Europe/Berlin'       | '20240323T023000' | 'P1D'    | '2024-03-31T01:15:00Z' | '2024-03-31T01:30:00Z'
+        'Australia/Lord_Howe' | '20240330T120000' | 'P1D'    | '2024-04-07T01:15:00Z' | '2024-04-07T01:30:00Z'
+    }
+
+    def 'absolute bounds outside the range of local dates can query a finite rule'() {
+        given:
+        def meeting = weekly('Europe/Berlin', '20241019T120000', 'P1D')
+
+        expect:
+        meeting.calculateRecurrenceSet(new Period<>(from, from.plusSeconds(1))).isEmpty()
+
+        where:
+        from << [Instant.MIN.plus(1, ChronoUnit.DAYS).plusSeconds(1), Instant.MAX.minusSeconds(1)]
     }
 
     def 'zero-length period between instances is empty'() {

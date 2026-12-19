@@ -172,7 +172,7 @@ public class TemporalAmountAdapter implements Serializable {
     }
 
     public static TemporalAmountAdapter from(Temporal start, Temporal end) {
-        if (start instanceof LocalDate) {
+        if (start instanceof LocalDate && end instanceof LocalDate) {
             return from((LocalDate) start, (LocalDate) end);
         }
         return new TemporalAmountAdapter(Duration.between(start, end));
@@ -215,10 +215,21 @@ public class TemporalAmountAdapter implements Serializable {
         return new TemporalAmountAdapter(duration);
     }
 
+    private static LocalDate toLocalDate(Temporal temporal) {
+        if (temporal instanceof Instant) {
+            return LocalDate.ofInstant((Instant) temporal, ZoneOffset.UTC);
+        }
+        return LocalDate.from(temporal);
+    }
+
     public static TemporalAmountAdapter between(Temporal t1, Temporal t2) {
         TemporalAmount difference;
         if (t1 instanceof LocalDate && t2 instanceof LocalDate) {
             difference = Period.between((LocalDate) t1, (LocalDate) t2);
+        } else if (t1 instanceof LocalDate || t2 instanceof LocalDate) {
+            // a DATE and a DATE-TIME (e.g. DTSTART;VALUE=DATE with a timed DTEND): a Duration needs seconds on both
+            // sides, so measure in whole days between the dates
+            difference = Period.between(toLocalDate(t1), toLocalDate(t2));
         } else {
             difference = Duration.between(t1, t2);
         }

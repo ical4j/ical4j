@@ -6,6 +6,7 @@ threeten-extra = "1.8.0"
 jparsec = "3.1"
 caffeine = "3.1.8"
 groovy = "3.0.25"
+groovy6 = "6.0.0"
 log4j = "2.26.1"
 spock = "2.4-M7-groovy-3.0"
 tagsoup = "1.2.1"
@@ -17,6 +18,7 @@ junit = "5.14.1"
 junit4 = "4.13.2"
 errorprone = "2.36.0"
 nullaway = "0.12.6"
+jazzer = "0.30.0"
 
 
 [libraries]
@@ -26,6 +28,7 @@ commons-lang = { module = "org.apache.commons:commons-lang3", version.ref = "com
 threeten-extra = { module = "org.threeten:threeten-extra", version.ref = "threeten-extra"}
 
 groovy = { module = "org.codehaus.groovy:groovy", version.ref = "groovy"}
+groovy6 = { module = "org.apache.groovy:groovy", version.ref = "groovy6"}
 groovy-test = { module = "org.codehaus.groovy:groovy-test", version.ref = "groovy"}
 groovy-xml = { module = "org.codehaus.groovy:groovy-xml", version.ref = "groovy"}
 
@@ -43,6 +46,7 @@ junit-vintage = { group = "org.junit.vintage", name="junit-vintage-engine", vers
 jspecify = { group = "org.jspecify", name = "jspecify", version = "1.0.0"}
 errorprone-core = { group = "com.google.errorprone", name = "error_prone_core", version.ref = "errorprone"}
 nullaway = { group = "com.uber.nullaway", name = "nullaway", version.ref = "nullaway"}
+jazzer-api = { group = "com.code-intelligence", name = "jazzer-api", version.ref = "jazzer"}
 
 caffeine = { group = "com.github.ben-manes.caffeine", name = "caffeine", version.ref = "caffeine"}
 jparsec = { group = "org.jparsec", name = "jparsec", version.ref = "jparsec"}

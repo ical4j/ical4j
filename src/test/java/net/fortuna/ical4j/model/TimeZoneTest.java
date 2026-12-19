@@ -32,18 +32,24 @@
 package net.fortuna.ical4j.model;
 
 import net.fortuna.ical4j.data.CalendarBuilder;
+import net.fortuna.ical4j.data.ParserException;
 import net.fortuna.ical4j.model.component.VTimeZone;
+import net.fortuna.ical4j.util.ResourceLoader;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.io.StringReader;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -253,6 +259,40 @@ public class TimeZoneTest {
                 Arguments.of("Australia/Melbourne", null, 0L),
                 Arguments.of("Pacific/Honolulu", new Date(), GMT_MINUS_10)
         );
+    }
+
+    /**
+     * Assert offsets from the bundled zoneinfo definition for America/Edmonton (issue #1015). The definition is
+     * loaded directly from the classpath resource, so the assertion is unaffected by the optional live definition
+     * updates (net.fortuna.ical4j.timezone.update.enabled) or by the platform tzdata version. Alberta observes
+     * year-round UTC-6 from 2026, so December 2026 must resolve to UTC-6, not UTC-7.
+     */
+    @ParameterizedTest(name = "bundled offset [{0} @ {1}]")
+    @MethodSource("bundledZoneOffsetData")
+    public void testBundledZoneOffset(String timezoneId, String isoInstant, int expectedOffsetSeconds) throws Exception {
+        var vTimeZone = loadBundledVTimeZone(timezoneId);
+        var zoneRules = new ZoneRulesBuilder().vTimeZone(vTimeZone).build();
+        assertEquals(ZoneOffset.ofTotalSeconds(expectedOffsetSeconds), zoneRules.getOffset(Instant.parse(isoInstant)));
+    }
+
+    static Stream<Arguments> bundledZoneOffsetData() {
+        return Stream.of(
+                // winter 2025: the November standard rule was still observed..
+                Arguments.of("America/Edmonton", "2025-12-15T12:00:00Z", -25200),
+                // summer 2026: the final daylight period..
+                Arguments.of("America/Edmonton", "2026-07-10T12:00:00Z", -21600),
+                // Alberta has year-round UTC-6 from 2026, so December 2026 is UTC-6 (issue #1015)..
+                Arguments.of("America/Edmonton", "2026-12-14T14:45:00Z", -21600)
+        );
+    }
+
+    private static VTimeZone loadBundledVTimeZone(String timezoneId) throws IOException, ParserException {
+        try (var in = ResourceLoader.getResourceAsStream(DefaultZoneRulesProvider.DEFAULT_RESOURCE_PREFIX
+                + timezoneId + ".ics")) {
+            assertNotNull(in, () -> "No bundled definition for " + timezoneId);
+            final Optional<VTimeZone> vTimeZone = new CalendarBuilder().build(in).getComponent(Component.VTIMEZONE);
+            return vTimeZone.orElseThrow();
+        }
     }
 
     /**

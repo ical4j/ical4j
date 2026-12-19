@@ -5,6 +5,7 @@ import org.apache.commons.codec.EncoderException;
 import org.apache.commons.codec.StringDecoder;
 import org.apache.commons.codec.StringEncoder;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -31,17 +32,8 @@ public class ParameterCodec implements StringEncoder, StringDecoder {
     // matches an unencoded quote character..
     private static final Pattern QUOTE_EX = Pattern.compile("\"");
 
-    // matches an encoded caret character..
-    private static final Pattern ENCODED_CARET_EX = Pattern.compile(
-            ENCODED_CARET.replaceAll("\\^", "\\\\^"));
-
-    // matches an encoded newline character..
-    private static final Pattern ENCODED_NEWLINE_EX = Pattern.compile(
-            ENCODED_NEWLINE.replaceAll("\\^", "\\\\^"));
-
-    // matches an encoded quote character..
-    private static final Pattern ENCODED_QUOTE_EX = Pattern.compile(
-            ENCODED_QUOTE.replaceAll("\\^", "\\\\^"));
+    // matches an encoded caret, newline or quote character..
+    private static final Pattern ENCODED_EX = Pattern.compile("\\^([\\^n'])");
 
     // matches one or more characters that require a quoted value..
     public static final Pattern QUOTABLE_VALUE_EX = Pattern.compile("[:;,]|[^\\p{ASCII}]");
@@ -53,21 +45,55 @@ public class ParameterCodec implements StringEncoder, StringDecoder {
     @Override
     public String decode(String source) throws DecoderException {
         if (source != null) {
-            var decoded = ENCODED_CARET_EX.matcher(
-                    ENCODED_NEWLINE_EX.matcher(
-                            ENCODED_QUOTE_EX.matcher(source).replaceAll("\"")
-                    ).replaceAll("\n")
-            ).replaceAll("^");
-
-            // remove extraneous quotes..
-            if (QUOTED_EX.matcher(decoded).matches()) {
-                return decoded.substring(1, decoded.length() - 1);
-            } else {
-                return decoded;
-            }
+            // remove the enclosing quotes of a quoted value before decoding, so that encoded quotes (^')
+            // at either end of the value are not mistaken for them..
+            var value = QUOTED_EX.matcher(source).matches() ? source.substring(1, source.length() - 1) : source;
+            return decodeEscapes(value);
         } else {
             throw new DecoderException("Input cannot be null");
         }
+    }
+
+    /**
+     * Decodes the escapes of a value that is a list of param-values, keeping their quotes. A single quoted
+     * cal-address may contain a comma (RFC 6068), which only its quotes separate from the list delimiter, so the
+     * list (e.g. {@link AddressList}) unquotes each value itself.
+     *
+     * @param source a parameter value
+     * @return the value with its escapes decoded and its quotes kept
+     * @throws DecoderException if the value is null
+     */
+    String decodeList(String source) throws DecoderException {
+        if (source != null) {
+            return decodeEscapes(source);
+        } else {
+            throw new DecoderException("Input cannot be null");
+        }
+    }
+
+    private static String decodeEscapes(String value) {
+        // decode in a single left-to-right pass, so that the caret of an encoded caret (^^) is never
+        // the start of another escape sequence (RFC 6868 section 3)..
+        // note: Matcher.replaceAll(Function) and the StringBuilder variants of appendReplacement are Java 9+
+        // and not available on Android < 9, so use the Java 8 StringBuffer API..
+        Matcher m = ENCODED_EX.matcher(value);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String replacement;
+            switch (m.group(1)) {
+                case "n":
+                    replacement = "\n";
+                    break;
+                case "'":
+                    replacement = "\"";
+                    break;
+                default:
+                    replacement = Matcher.quoteReplacement("^");
+            }
+            m.appendReplacement(sb, replacement);
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     @Override

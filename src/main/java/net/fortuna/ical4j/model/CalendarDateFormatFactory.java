@@ -41,6 +41,7 @@ import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.GregorianCalendar;
+import java.util.Locale;
 import java.util.TimeZone;
 
 /**
@@ -95,7 +96,7 @@ public final class CalendarDateFormatFactory {
                 LOG.debug("unexpected date format pattern: " + pattern);
             }
 
-            instance = new SimpleDateFormat(pattern);
+            instance = new SimpleDateFormat(pattern, Locale.ROOT);
         }
         return instance;
     }
@@ -299,7 +300,7 @@ public final class CalendarDateFormatFactory {
 
         @Override
         public StringBuffer format(Date date, StringBuffer toAppendTo, FieldPosition fieldPosition) {
-            final java.util.Calendar cal = java.util.Calendar.getInstance(getTimeZone());
+            final java.util.Calendar cal = new GregorianCalendar(getTimeZone());
             cal.setTimeInMillis(date.getTime());
 
             appendPadded(toAppendTo, cal.get(GregorianCalendar.YEAR), 4);

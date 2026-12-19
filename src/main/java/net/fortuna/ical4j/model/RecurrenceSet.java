@@ -2,11 +2,18 @@ package net.fortuna.ical4j.model;
 
 import org.jspecify.annotations.Nullable;
 
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
+import java.time.temporal.TemporalQueries;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -145,19 +152,9 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                     .filter(p -> withinBounds(bounds, p))
                     .collect(Collectors.toList()));
 
-            // add recurrence periods..
-            recurrenceSet.addAll(recurrencePeriods.stream().filter(p -> withinBounds(bounds, p))
-                    .collect(Collectors.toList()));
-
             // allow for recurrence rules that start prior to the specified period
             // but still intersect with it..
-            final Temporal startMinusDuration;
-            if (effectiveDuration instanceof Duration && !bounds.getStart().isSupported(ChronoUnit.SECONDS)) {
-                // a date-only period cannot subtract a time-based amount; widen by whole days instead (#736)..
-                startMinusDuration = bounds.getStart().minus(((Duration) effectiveDuration).toDays() + 1, ChronoUnit.DAYS);
-            } else {
-                startMinusDuration = bounds.getStart().minus(effectiveDuration);
-            }
+            final Temporal startMinusDuration = searchStart(startDate, bounds.getStart(), effectiveDuration);
 
             // add recurrence rules..
             if (!recurrenceRules.isEmpty()) {
@@ -174,18 +171,123 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
                 }
             }
 
-            // subtract exception dates..
-            recurrenceSet.removeIf(r -> exceptionDates.stream()
-                    .anyMatch(date -> TemporalComparator.INSTANCE.compare(r.getStart(), date) == 0));
+            // A PERIOD-valued RDATE specifies the duration of the occurrence at that start (RFC 5545, 3.8.5.3).
+            if (!recurrencePeriods.isEmpty()) {
+                Set<T> periodStarts = new TreeSet<>(TemporalComparator.INSTANCE);
+                recurrencePeriods.forEach(p -> periodStarts.add(p.getStart()));
+                recurrenceSet.removeIf(p -> periodStarts.contains(p.getStart()));
+                recurrencePeriods.stream().filter(p -> withinBounds(bounds, p)).forEach(recurrenceSet::add);
+            }
 
-            // subtract exception rules..
-            List<Period<T>> exceptionRuleDates = exceptionRules.stream().map(rrule ->
+            // subtract exception dates..
+            if (!exceptionDates.isEmpty()) {
+                ExceptionIndex exceptions = new ExceptionIndex(exceptionDates);
+                recurrenceSet.removeIf(r -> exceptions.contains(r.getStart()));
+            }
+
+            // subtract exception rules, matching occurrence starts as for exception dates..
+            List<T> exceptionRuleDates = exceptionRules.stream().map(rrule ->
                             rrule.getDates(startDate, startMinusDuration, bounds.getEnd()))
-                    .flatMap(List<T>::stream).map(date -> new Period<>(date, effectiveDuration))
-                    .collect(Collectors.toList());
-            recurrenceSet.removeIf(exceptionRuleDates::contains);
+                    .flatMap(List<T>::stream).collect(Collectors.toList());
+            if (!exceptionRuleDates.isEmpty()) {
+                ExceptionIndex exceptions = new ExceptionIndex(exceptionRuleDates);
+                recurrenceSet.removeIf(r -> exceptions.contains(r.getStart()));
+            }
 
             return recurrenceSet;
+        }
+
+        private static Temporal searchStart(Temporal seed, Temporal from, TemporalAmount duration) {
+            if (duration instanceof Duration && !from.isSupported(ChronoUnit.SECONDS)) {
+                // A date-only bound cannot subtract a time-based amount (#736).
+                return from.minus(((Duration) duration).toDays() + 1, ChronoUnit.DAYS);
+            }
+            if (duration instanceof java.time.Period && seed.isSupported(ChronoField.INSTANT_SECONDS)
+                    && from.isSupported(ChronoField.INSTANT_SECONDS)) {
+                java.time.Period period = (java.time.Period) duration;
+                if (period.getYears() == 0 && period.getMonths() == 0 && period.getDays() > 0) {
+                    return daySearchStart(Instant.from(from), period.getDays(), seed.query(TemporalQueries.zone()));
+                }
+            }
+            return from.minus(duration);
+        }
+
+        private static Instant daySearchStart(Instant from, int days, @Nullable ZoneId zone) {
+            Instant nominal = from.minus(days, ChronoUnit.DAYS);
+            if (zone == null || zone.getRules().isFixedOffset()) {
+                return nominal;
+            }
+            // A nominal day lasts longer than 24 hours if the start offset exceeds the end offset.
+            // The difference between any two offsets bounds how far either endpoint can lie outside
+            // the UTC estimate. Inspect only these short windows, even for a multi-week event.
+            int span = ZoneOffset.MAX.getTotalSeconds() - ZoneOffset.MIN.getTotalSeconds();
+            Instant earliest = nominal.isBefore(Instant.MIN.plusSeconds(span))
+                    ? Instant.MIN : nominal.minusSeconds(span);
+            ZoneRules rules = zone.getRules();
+            try {
+                int startOffset = offsetsBetween(rules, earliest, nominal).getMax();
+                // Use the pre-gap offset when adding days rolls a missing local end time forward.
+                int endOffset = offsetsBetween(rules, from.minusSeconds(span), from.plusSeconds(span)).getMin();
+                return nominal.minusSeconds(Math.max(0, startOffset - endOffset));
+            } catch (DateTimeException outsideZoneRange) {
+                // Instant spans a wider range than the civil dates used by zone rules.
+                return earliest;
+            }
+        }
+
+        private static IntSummaryStatistics offsetsBetween(ZoneRules rules, Instant from, Instant to) {
+            IntSummaryStatistics offsets = new IntSummaryStatistics();
+            offsets.accept(rules.getOffset(from).getTotalSeconds());
+            for (ZoneOffsetTransition change = rules.nextTransition(from);
+                    change != null && !change.getInstant().isAfter(to);
+                    change = rules.nextTransition(change.getInstant())) {
+                offsets.accept(change.getOffsetAfter().getTotalSeconds());
+            }
+            return offsets;
+        }
+
+        /**
+         * Exception dates indexed by the instant {@link TemporalComparator} places them at. An occurrence start
+         * matches an exception date when {@link TemporalComparator#compare(Temporal, Temporal)} finds them equal, as
+         * before, but only the exception dates at the occurrence's instant are compared, rather than every exception
+         * date for every occurrence (GHSA-64gr-c3f3-rcfr). Two temporals the comparator finds equal resolve to the
+         * same instant, so no match is lost.
+         */
+        private static final class ExceptionIndex {
+
+            private final TemporalComparator comparator = TemporalComparator.INSTANCE;
+
+            private final Map<Instant, Set<Temporal>> byInstant = new HashMap<>();
+
+            // temporal types the comparator has no instant for, compared with every occurrence as before..
+            private final List<Temporal> unindexed = new ArrayList<>();
+
+            ExceptionIndex(Collection<? extends Temporal> exceptionDates) {
+                for (Temporal date : exceptionDates) {
+                    Instant instant = comparator.toInstant(date);
+                    if (instant != null) {
+                        byInstant.computeIfAbsent(instant, k -> new HashSet<>()).add(date);
+                    } else {
+                        unindexed.add(date);
+                    }
+                }
+            }
+
+            boolean contains(Temporal start) {
+                Instant instant = comparator.toInstant(start);
+                if (instant == null) {
+                    // an occurrence start without an instant can only be compared with every exception date..
+                    return byInstant.values().stream().flatMap(Set::stream).anyMatch(date -> matches(start, date))
+                            || unindexed.stream().anyMatch(date -> matches(start, date));
+                }
+                return byInstant.getOrDefault(instant, Collections.emptySet()).stream()
+                        .anyMatch(date -> matches(start, date))
+                        || unindexed.stream().anyMatch(date -> matches(start, date));
+            }
+
+            private boolean matches(Temporal start, Temporal date) {
+                return comparator.compare(start, date) == 0;
+            }
         }
 
         /**

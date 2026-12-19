@@ -96,6 +96,8 @@ public abstract class DateListProperty<T extends Temporal> extends Property {
      */
     public DateListProperty(final String name, final ParameterList parameters, Value defaultValueParam) {
         super(name, parameters);
+        // a PERIOD-valued RDATE sets only its periods, so start with no dates rather than null
+        this.dates = new DateList<>();
         this.defaultValueParam = defaultValueParam;
     }
 
@@ -176,7 +178,12 @@ public abstract class DateListProperty<T extends Temporal> extends Property {
                 // report the problem.
                 return dates.toValueString();
             }
-            return dates.toString(zoneId);
+            try {
+                return dates.toString(zoneId);
+            } catch (DateTimeException e) {
+                // a value that is not valid for its TZID (parsed leniently): emit the values as parsed, as above
+                return dates.toValueString();
+            }
         } else {
             return dates.toString();
         }

@@ -180,6 +180,32 @@ END:VEVENT
 		'  '				| '  \r\n'
 	}
 
+	def 'verify a BEGIN or END line is not parsed as a property'() {
+		setup: 'a calendar whose nested delimiters carry whitespace before the colon, or a lower case name'
+		String input = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
+				"BEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20240101T000000Z\r\n" +
+				"$contentLines\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+		when: 'the calendar is parsed in strict mode and its output parsed again'
+		Calendar calendar = new CalendarBuilder().build(new StringReader(input))
+		Calendar reparsed = new CalendarBuilder().build(new StringReader(calendar.toString()))
+
+		then: 'the line delimits a component, so no property named BEGIN or END is built'
+		calendar.getComponents().collectMany { it.getProperties().collect { p -> p.name.toUpperCase() } }
+				.every { it != 'BEGIN' && it != 'END' }
+
+		and: 'the calendar that is written has the component structure that was parsed'
+		calendar.getComponents().size() == expectedComponents
+		reparsed.getComponents().size() == expectedComponents
+		reparsed.toString() == calendar.toString()
+
+		where:
+		contentLines                                                                         | expectedComponents
+		'BEGIN :VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND :VALARM'                   | 1
+		'begin:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nend:VALARM'                     | 1
+		'END :VEVENT\r\nBEGIN :VEVENT\r\nUID:2\r\nDTSTAMP:20240101T000000Z\r\nSUMMARY:added' | 2
+	}
+
 	def 'verify a quoted string is not parsed as a property name'() {
 		setup: 'a content line whose name is a quoted string, which the tokeniser unescapes (\\r\\n -> CR LF)'
 		String input = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
@@ -217,5 +243,30 @@ END:VEVENT
 
 		cleanup:
 		CompatibilityHints.clearHintEnabled(KEY_RELAXED_PARSING)
+	}
+	def 'verify a line starting with a quoted string is dropped whole in relaxed mode'() {
+		setup:
+		CompatibilityHints.setHintEnabled(KEY_RELAXED_PARSING, true)
+		String input = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
+				"BEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20240101T000000Z\r\nDTSTART:20240101T100000Z\r\n" +
+				"$contentLine\r\nSUMMARY:kept\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+		when: 'the calendar is parsed'
+		Calendar calendar = new CalendarBuilder().build(new StringReader(input))
+
+		then: 'no property comes from the text after the quoted name, and the next line is still read'
+		def names = calendar.getComponents()[0].getProperties().collect { it.name }
+		names.sort() == ['DTSTAMP', 'DTSTART', 'SUMMARY', 'UID']
+
+		cleanup:
+		CompatibilityHints.clearHintEnabled(KEY_RELAXED_PARSING)
+
+		where:
+		contentLine << [
+				'"ATTENDEE;CN=Mallory":mailto:m@example.test',
+				'"X-Q";CN=x:val',
+				'"X-Q":ATTENDEE;CN=Mallory:mailto:m@example.test',
+				'"X-Q":hello world'
+		]
 	}
 }

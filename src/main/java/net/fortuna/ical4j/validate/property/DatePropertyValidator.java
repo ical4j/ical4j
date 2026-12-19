@@ -37,6 +37,8 @@ import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.property.DateProperty;
 import net.fortuna.ical4j.validate.*;
 
+import java.time.DateTimeException;
+
 import static net.fortuna.ical4j.validate.ValidationRule.ValidationType.None;
 import static net.fortuna.ical4j.validate.ValidationRule.ValidationType.OneOrLess;
 
@@ -60,9 +62,21 @@ public class DatePropertyValidator<T extends DateProperty> implements Validator<
          */
 
         result.getEntries().addAll(new PropertyRuleSet<T>(OPTIONAL_PARAMS).apply(target.getName(), target));
-        if (target.isUtc()) {
+        if (isUtc(target)) {
             result.getEntries().addAll(new PropertyRuleSet<T>(UTC_PARAMS).apply(target.getName(), target));
         }
         return result;
+    }
+
+    /**
+     * A value whose TZID resolves to no known zone, or that is not a valid date-time, can't be resolved here;
+     * {@link DateProperty#validate()} reports it, and it isn't UTC.
+     */
+    private static boolean isUtc(DateProperty<?> target) {
+        try {
+            return target.isUtc();
+        } catch (DateTimeException e) {
+            return false;
+        }
     }
 }
