@@ -440,10 +440,14 @@ public class CalendarParserImpl implements CalendarParser {
                 // check for additional words to account for equals (=) in param-value
                 nextToken = nextToken(tokeniser, in);
 
-                // note: a line break does not end an unquoted value, as some producers write one raw in a
-                // value (e.g. the address in Apple's X-APPLE-STRUCTURED-LOCATION X-TITLE)..
+                // note: a line break ends an unquoted value, as a content line ends at CRLF (RFC 5545
+                // section 3.1) and reading on would take in the property on the next line. Relaxed parsing
+                // still reads it as part of the value, as some producers write one raw there (e.g. the
+                // address in Apple's X-APPLE-STRUCTURED-LOCATION X-TITLE)..
                 while (nextToken != ';' && nextToken != ':' && nextToken != ','
-                        || isEscapedSemicolon(nextToken, paramValue)) {
+                        && nextToken != StreamTokenizer.TT_EOL
+                        || isEscapedSemicolon(nextToken, paramValue)
+                        || isLineBreakInValue(nextToken)) {
 
                     appendToken(tokeniser, paramValue);
                     nextToken = nextToken(tokeniser, in);
@@ -471,6 +475,12 @@ public class CalendarParserImpl implements CalendarParser {
             return absorbWhitespaceEnabled && token == ';'
                     && paramValue.length() > 0
                     && paramValue.charAt(paramValue.length() - 1) == '\\';
+        }
+
+        // Under relaxed parsing a raw line break inside an unquoted param-value is read as part of the
+        // value, for producers that write one there (e.g. Apple's X-APPLE-STRUCTURED-LOCATION X-TITLE).
+        private boolean isLineBreakInValue(int token) {
+            return absorbWhitespaceEnabled && token == StreamTokenizer.TT_EOL;
         }
     }
 
