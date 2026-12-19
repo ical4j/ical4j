@@ -33,6 +33,7 @@
 
 package net.fortuna.ical4j.validate
 
+import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.ContentBuilder
 import net.fortuna.ical4j.model.property.DtStamp
 import net.fortuna.ical4j.model.property.Uid
@@ -87,5 +88,38 @@ class ComponentValidatorTest extends Specification {
 
         where:
         component << ['vevent', 'vfreebusy', 'vavailability']
+    }
+
+    def 'calendar validation checks #action in #parent with #properties and method #methodName'() {
+        given:
+        def lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Example//EN']
+        if (methodName) {
+            lines << "METHOD:$methodName"
+        }
+        lines.addAll(["BEGIN:$parent", 'UID:1', 'DTSTAMP:20260101T120000Z', 'DTSTART:20260102T120000Z',
+                      'SUMMARY:Meeting', 'ORGANIZER:mailto:organizer@example.org', 'PRIORITY:5',
+                      'BEGIN:VALARM', action, 'TRIGGER:-PT15M'])
+        lines.addAll(properties)
+        lines.addAll(['END:VALARM', "END:$parent", 'END:VCALENDAR'])
+        def calendar = new CalendarBuilder().build(new StringReader(lines.join('\r\n') + '\r\n'))
+
+        when:
+        def result = calendar.validate()
+
+        then:
+        result.hasErrors() == (error != null)
+        result.entries.size() == (error ? 1 : 0)
+        result.entries.every { it.context == 'VALARM' && it.message.contains(error) }
+
+        where:
+        parent   | methodName | action                     | properties                              | error
+        'VEVENT' | null       | 'ACTION:DISPLAY'           | []                                      | 'DESCRIPTION'
+        'VTODO'  | null       | 'ACTION:EMAIL'             | ['DESCRIPTION:Body', 'SUMMARY:Subject'] | 'ATTENDEE'
+        'VEVENT' | 'PUBLISH'  | 'ACTION:AUDIO'             | ['REPEAT:2']                            | 'DURATION'
+        'VTODO'  | 'PUBLISH'  | 'ACTION;X-ID=test:display' | []                                      | 'DESCRIPTION'
+        'VTODO'  | 'PUBLISH'  | 'ACTION:DISPLAY'           | ['DESCRIPTION:Reminder']                | null
+        'VEVENT' | null       | 'ACTION:DISPLAY'           | ['DESCRIPTION:One', 'DESCRIPTION:Two']  | 'DESCRIPTION'
+        'VEVENT' | null       | 'ACTION:AUDIO'             | ['REPEAT:1', 'REPEAT:2']                | 'REPEAT'
+        'VTODO'  | null       | 'ACTION:X-CUSTOM'          | ['SUMMARY:One', 'SUMMARY:Two']          | 'SUMMARY'
     }
 }
