@@ -1,10 +1,11 @@
-==================
- iCal4j - Changes
-==================
+# iCal4j - Changes
 
-See the [changelog report](http://ical4j.github.io/docs/ical4j/release-notes) for further details.
+Release notes are published with each [GitHub release](https://github.com/ical4j/ical4j/releases).
+See [RELEASING.md](RELEASING.md) for how they are produced.
 
-==
+The entries below are the historical notes for the 1.0 betas, kept for reference.
+
+---
 
 1.0-beta5
 

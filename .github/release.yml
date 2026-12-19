@@ -7,6 +7,9 @@ changelog:
       - duplicate
       - wontfix
   categories:
+    - title: Security
+      labels:
+        - security
     - title: Bug fixes
       labels:
         - bug

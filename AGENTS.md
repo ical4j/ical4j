@@ -67,12 +67,15 @@ make currentVersion
 # Mark next version (for maintainers - optional as will auto-increment)
 make markNextVersion <version>
 
-# Tag and push release
+# Tag and push release (run on master); CI then publishes it to Maven Central
 make release
 
-# Publish release to Maven Central
-make publish
+# Re-run the release workflow for an existing tag
+make publishRelease TAG=ical4j-X.Y.Z
 ```
+
+Releases are published by the `Publish release` workflow (`.github/workflows/publish-release.yml`) when a release
+tag is pushed, never from a local machine. See [RELEASING.md](RELEASING.md) for the full checklist.
 
 ## Project Structure
 
