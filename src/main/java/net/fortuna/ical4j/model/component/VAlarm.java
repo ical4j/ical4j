@@ -39,6 +39,7 @@ import net.fortuna.ical4j.validate.ValidationResult;
 
 import java.time.Instant;
 import java.time.temporal.TemporalAmount;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -250,24 +251,23 @@ public class VAlarm extends Component implements Prototype<VAlarm>, ComponentCon
      */
     @Override
     public ValidationResult validate(final boolean recurse) throws ValidationException {
-        var result = new ValidationResult();
-
-        if (getAction().isPresent()) {
-            switch (getAction().get().getValue()) {
-                case "AUDIO":
-                    result = ComponentValidator.VALARM_AUDIO.validate(this);
-                    break;
-                case "DISPLAY":
-                    result = ComponentValidator.VALARM_DISPLAY.validate(this);
-                    break;
-                case "EMAIL":
-                    result = ComponentValidator.VALARM_EMAIL.validate(this);
-                    break;
-            }
-        } else {
-            result = ComponentValidator.VALARM_ITIP.validate(this);
+        ComponentValidator<VAlarm> validator;
+        var action = getProperty(ACTION).map(Property::getValue).orElse("");
+        switch (action.toUpperCase(Locale.ROOT)) {
+            case Action.VALUE_AUDIO:
+                validator = ComponentValidator.VALARM_AUDIO;
+                break;
+            case Action.VALUE_DISPLAY:
+                validator = ComponentValidator.VALARM_DISPLAY;
+                break;
+            case Action.VALUE_EMAIL:
+                validator = ComponentValidator.VALARM_EMAIL;
+                break;
+            default:
+                validator = ComponentValidator.VALARM_ITIP;
         }
 
+        var result = validator.validate(this);
         if (recurse) {
             result = result.merge(validateProperties());
         }
