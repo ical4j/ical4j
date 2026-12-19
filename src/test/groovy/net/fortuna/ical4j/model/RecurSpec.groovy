@@ -268,9 +268,10 @@ class RecurSpec extends Specification {
         recur.getDates(startDate, endDate) == expectedDates
 
         where:
-        rule       | start      | end        || expected
-        '2,-1'     | '20110101' | '20121231' || ['20110102', '20110131', '20120102', '20120131']
-        '2,-1'     | '20110201' | '20121231' || ['20110202', '20110228', '20120202', '20120229']
+        rule          | start      | end        || expected
+        '2,-1'        | '20111101' | '20120301' || ['20111102', '20111130', '20111202', '20111231', '20120102', '20120131', '20120202', '20120229']
+        '31'          | '20120201' | '20120901' || ['20120331', '20120531', '20120731', '20120831']
+        '13;BYDAY=FR' | '20260101' | '20261231' || ['20260213', '20260313', '20261113']
     }
 
     @Unroll
@@ -523,6 +524,7 @@ class RecurSpec extends Specification {
         'FREQ=MONTHLY;COUNT=100;INTERVAL=1'	                        | '20180329T025959'	| '20170729T030000'	| '20180329T025959'
         'FREQ=WEEKLY;UNTIL=20260714T063000;INTERVAL=1;BYDAY=FR,SA'	| '20250323T111500'	| '20250325T111500'	| '20250328T111500'
         'FREQ=WEEKLY;BYMONTH=8;BYDAY=MO;WKST=WE'	                | '20260101T090000'	| '20260701T090000'	| '20260803T090000'
+        'FREQ=YEARLY;BYMONTHDAY=29'	                                | '20200229T000000'	| '20200229T000000'	| '20200329T000000'
         'FREQ=HOURLY;INTERVAL=6;BYMONTH=6;BYDAY=SU'	                | '20000618T000000'	| '20000618T010000'	| '20000618T060000'
         'FREQ=MINUTELY;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'	    | '20000618T090000'	| '20000618T090000'	| '20000625T090000'
         'FREQ=SECONDLY;INTERVAL=60;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'	| '20000618T090000'	| '20000618T090000'	| '20000625T090000'
