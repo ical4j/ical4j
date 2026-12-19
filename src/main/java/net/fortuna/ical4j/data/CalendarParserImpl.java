@@ -34,6 +34,7 @@ package net.fortuna.ical4j.data;
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.util.CompatibilityHints;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -217,11 +218,9 @@ public class CalendarParserImpl implements CalendarParser {
 
             assertToken(tokeniser, in, StreamTokenizer.TT_WORD);
 
-            while (/*
-                     * !Component.BEGIN.equals(tokeniser.sval) &&
-                     */!Component.END.equals(tokeniser.sval)) {
+            while (!isDelimiter(tokeniser.sval, Component.END)) {
                 // check for timezones observances or vevent/vtodo alarms..
-                if (Component.BEGIN.equals(tokeniser.sval)) {
+                if (isDelimiter(tokeniser.sval, Component.BEGIN)) {
                     componentParser.parse(tokeniser, in, handler);
                 } else if (tokeniser.ttype == StreamTokenizer.TT_WORD) {
                     // a quoted string also sets sval, but is never a valid property name and its
@@ -489,7 +488,7 @@ public class CalendarParserImpl implements CalendarParser {
                            final ContentHandler handler) throws IOException,
                 URISyntaxException, ParserException {
 
-            while (Component.BEGIN.equals(tokeniser.sval)) {
+            while (isDelimiter(tokeniser.sval, Component.BEGIN)) {
                 componentParser.parse(tokeniser, in, handler);
                 absorbWhitespace(tokeniser, in);
                 nextToken(tokeniser, in, false);
@@ -670,6 +669,20 @@ public class CalendarParserImpl implements CalendarParser {
             }
         }
         return tokeniser.sval;
+    }
+
+    /**
+     * A BEGIN or END line read as a property is built as a property of that name, which is written back out as a
+     * delimiter, so the calendar that is written has a different component structure from the one that was parsed.
+     * The name is matched as RFC 5545 section 3.1 defines it: names are case-insensitive, and trailing whitespace
+     * is a word character to the tokeniser, as for component names (#175).
+     *
+     * @param sval      a token read by the tokeniser
+     * @param delimiter {@link Component#BEGIN} or {@link Component#END}
+     * @return true if the token is that delimiter
+     */
+    private static boolean isDelimiter(final @Nullable String sval, final String delimiter) {
+        return sval != null && delimiter.equalsIgnoreCase(sval.stripTrailing());
     }
 
     /**
