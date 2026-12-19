@@ -32,8 +32,14 @@
 package net.fortuna.ical4j.model.component
 
 import net.fortuna.ical4j.model.Calendar
+import net.fortuna.ical4j.model.Component
 import net.fortuna.ical4j.model.ContentBuilder
 import spock.lang.Specification
+
+import java.time.Instant
+import java.util.TimeZone
+
+import static net.fortuna.ical4j.model.Property.FREEBUSY
 
 class VFreeBusySpec extends Specification {
 	
@@ -68,5 +74,85 @@ class VFreeBusySpec extends Specification {
 		periodStart			| periodEnd				| dur
 		'20110919T000000Z'	| '20110919T173000Z'	| 'PT10M'
 		'20110921T000000Z'	| '20110921T173000Z'	| 'PT10M'
+	}
+
+	def 'freebusy periods of a zoned event are resolved in the event timezone [#688]'() {
+		setup: 'a daily 22:00-06:00 event in Europe/Berlin, under an unrelated default timezone'
+		def originalDefault = TimeZone.default
+		TimeZone.setDefault(TimeZone.getTimeZone(defaultTimeZone))
+		Calendar calendar = nightShiftCalendar()
+
+		when: 'busy time is requested for the night of an offset transition'
+		VFreeBusy request = new VFreeBusy(Instant.parse(periodStart), Instant.parse(periodEnd))
+		VFreeBusy reply = new VFreeBusy(request, calendar.getComponents(Component.VEVENT))
+
+		then: 'the FREEBUSY period is the start and the end instant of the occurrence in UTC'
+		reply.getProperties(FREEBUSY)*.value == expectedFreeBusy
+
+		cleanup:
+		TimeZone.setDefault(originalDefault)
+
+		where:
+		defaultTimeZone	| periodStart				| periodEnd					| expectedFreeBusy
+		'UTC'			| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T050000Z']
+		'UTC'			| '2023-10-28T12:00:00Z'	| '2023-10-29T12:00:00Z'	| ['20231028T200000Z/20231029T040000Z']
+		'Asia/Bangkok'	| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T050000Z']
+		'Asia/Bangkok'	| '2023-10-28T12:00:00Z'	| '2023-10-29T12:00:00Z'	| ['20231028T200000Z/20231029T040000Z']
+		'Europe/Moscow'	| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T050000Z']
+		'Europe/Moscow'	| '2023-10-28T12:00:00Z'	| '2023-10-29T12:00:00Z'	| ['20231028T200000Z/20231029T040000Z']
+	}
+
+	def 'a zoned event is busy at the instants of its occurrence across an offset transition [#688]'() {
+		setup: 'a daily 22:00-06:00 event in Europe/Berlin, under an unrelated default timezone'
+		def originalDefault = TimeZone.default
+		TimeZone.setDefault(TimeZone.getTimeZone(defaultTimeZone))
+		Calendar calendar = nightShiftCalendar()
+
+		expect: 'a point-in-time freebusy request matches the occurrence in progress at that instant'
+		busyAt(calendar, Instant.parse(queryInstant)) == expectedBusy
+
+		cleanup:
+		TimeZone.setDefault(originalDefault)
+
+		where:
+		defaultTimeZone	| queryInstant				| expectedBusy
+		'UTC'			| '2024-03-30T20:59:00Z'	| false
+		'UTC'			| '2024-03-30T21:00:00Z'	| true
+		'UTC'			| '2024-03-31T03:00:00Z'	| true
+		'UTC'			| '2024-03-31T03:59:00Z'	| true
+		'Asia/Bangkok'	| '2024-03-30T20:59:00Z'	| false
+		'Asia/Bangkok'	| '2024-03-30T21:00:00Z'	| true
+		'Asia/Bangkok'	| '2024-03-31T03:00:00Z'	| true
+		'Asia/Bangkok'	| '2024-03-31T03:59:00Z'	| true
+		'Europe/Moscow'	| '2024-03-30T20:59:00Z'	| false
+		'Europe/Moscow'	| '2024-03-30T21:00:00Z'	| true
+		'Europe/Moscow'	| '2024-03-31T03:00:00Z'	| true
+		'Europe/Moscow'	| '2024-03-31T03:59:00Z'	| true
+	}
+
+	/**
+	 * The calendar from #688: a daily event from 22:00 to 06:00, which spans eight hours of a normal night,
+	 * but only seven hours on 2024-03-30, the night of the Berlin spring transition.
+	 */
+	private Calendar nightShiftCalendar() {
+		builder.calendar {
+			prodid('-//Ben Fortuna//iCal4j 1.0//EN')
+			version('2.0')
+			vevent {
+				uid('1')
+				dtstamp('20240403T074328Z')
+				dtstart('20220309T220000', parameters: parameters { tzid_ 'Europe/Berlin' })
+				dtend('20220310T060000', parameters: parameters { tzid_ 'Europe/Berlin' })
+				rrule('FREQ=DAILY')
+			}
+		}
+	}
+
+	/**
+	 * Asks for the busy time at a single instant, as a freebusy request of zero length does.
+	 */
+	private static boolean busyAt(Calendar calendar, Instant instant) {
+		VFreeBusy request = new VFreeBusy(instant, instant.plusNanos(1))
+		!new VFreeBusy(request, calendar.getComponents(Component.VEVENT)).getProperties(FREEBUSY).empty
 	}
 }
