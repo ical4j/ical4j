@@ -90,30 +90,18 @@ standard.
  - Version 3.x - Java 8 or later
  - Version 2.x - Java 7 or later
 
+See the [security policy](SECURITY.md#supported-versions) for the release line that receives security fixes.
+
 ### Dependencies
 
-In the interests of portability and compatibility with as many environments as possible, the number of dependent
-libraries for iCal4j is kept to a minimum. The following describes the required (and optional) dependencies and the
-functionality they provide.
+For iCal4j 4.5.x, Maven and Gradle automatically include `slf4j-api`, `commons-codec`, `commons-lang3`
+and `threeten-extra`. Add the following dependencies only if you use the corresponding features.
 
-* slf4j-api [required] - A logging meta-library with integration to different logging framework implementations. Used in all classes that require logging.
-
-* commons-lang3 [required] - Provides enhancements to the standard Java library, including support for custom `equals()` and `hashcode()`
-implementations. Used in all classes requiring custom equality implementations.
-
-* commons-collections4 [required] - Provides enhancements to the standard Java collections API, including support for closures. Used in `net.fortuna.ical4j.validate.Validator` implementations to reduce the duplication of code in validity checks.
-
-* javax.cache.cache-api [optional*] - Supports caching timzeone definitions. * NOTE: when not included you must set
-a value for the `net.fortuna.ical4j.timezone.cache.impl` configuration
-
-* commons-codec [optional] - Provides support for encoding and decoding binary data in text form. Used in `net.fortuna.ical4j.model.property.Attach`
- 
-* groovy-all [optional] - The runtime for the Groovy language. Required for library enhancements such as iCalendar object construction using
-the `net.fortuna.ical4j.model.ContentBuilder` DSL. This library is optional for all non-Groovy features of iCal4j.
-
-* bndlib [optional] - A tool for generating OSGi library metadata and packaging OSGi bundles. This library is not a runtime requirement, and
-is used only to generate version information in the javadoc API documentation.
- 
+| Optional feature | Maven dependency | Gradle capability |
+|---|---|---|
+| Caffeine timezone cache | `com.github.ben-manes.caffeine:caffeine` | `org.mnode.ical4j:ical4j-caffeine-timezone-cache` |
+| Filter expressions | `org.jparsec:jparsec` | `org.mnode.ical4j:ical4j-filter-expressions` |
+| Groovy DSL | `org.codehaus.groovy:groovy` | `org.mnode.ical4j:ical4j-groovy-dsl` |
 
 ### Release Downloads
 
@@ -121,7 +109,32 @@ is used only to generate version information in the javadoc API documentation.
 
 ### Install with Maven
 
+```xml
+<dependency>
+    <groupId>org.mnode.ical4j</groupId>
+    <artifactId>ical4j</artifactId>
+    <version>4.5.1</version>
+</dependency>
+```
+
 ### Install with Gradle
+
+```groovy
+dependencies {
+    implementation("org.mnode.ical4j:ical4j:4.5.1")
+}
+```
+
+To enable an optional feature, add a second dependency alongside the base module.
+This example enables the Groovy DSL.
+
+```groovy
+dependencies {
+    implementation("org.mnode.ical4j:ical4j:4.5.1") {
+        capabilities { requireCapability("org.mnode.ical4j:ical4j-groovy-dsl") }
+    }
+}
+```
 
 
 ## Usage
