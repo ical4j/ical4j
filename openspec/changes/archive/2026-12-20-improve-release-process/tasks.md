@@ -54,7 +54,7 @@
 
 - [x] 5.1 Lint the workflows. Parse the YAML, and run `actionlint` if available. The YAML parses and `openspec validate --strict` passes; `actionlint` was not run.
 - [x] 5.2 Run `make check` without a `.env` file.
-- [ ] 5.3 After merge: on the 4.5.1 release, confirm each step (done: run 50552267998 passed every job, and the draft had 15 Highlights):
+- [x] 5.3 After merge: on the 4.5.1 release, confirm each step. Done: run 50552267998 passed every job, the draft had 15 Highlights, and the labeller labelled #1026 `task` on merge:
   - `verify`, `test` and `publish` pass
   - the draft release is created after the publish, with Highlights
   - then archive this change
