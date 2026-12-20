@@ -1,9 +1,9 @@
 BEGIN:VCALENDAR
-PRODID:-//tzurl.org//NONSGML Olson 2025a//EN
+PRODID:-//tzurl.org//NONSGML Olson 2026e//EN
 VERSION:2.0
 BEGIN:VTIMEZONE
-TZID:/tzurl.org/2025a/Asia/Ulaanbaatar
-LAST-MODIFIED:20250121T082934Z
+TZID:/tzurl.org/2026e/Asia/Ulaanbaatar
+LAST-MODIFIED:20261009T235636Z
 TZURL:https://www.tzurl.org/zoneinfo-global/Asia/Ulaanbaatar
 X-LIC-LOCATION:Asia/Ulaanbaatar
 X-PROLEPTIC-TZNAME:LMT
