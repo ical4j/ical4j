@@ -19,7 +19,7 @@ The CI secrets that snapshot publishing already uses (`CENTRAL_PORTAL_*`, `GPG_S
 
   It can be re-run for an existing tag with `workflow_dispatch`.
 - **Pinned actions.** The new workflow pins every action to a commit SHA. It declares minimal permissions for each job: `contents: read`, plus `contents: write` only for the job that creates the release. The third-party `softprops/action-gh-release` is replaced by the `gh` CLI.
-- **Labels from PR titles.** A new `label-pr.yml` workflow labels each PR from its conventional title prefix:
+- **Labels from PR titles.** A new `label-pr.yml` workflow labels each PR from its conventional title prefix when it merges into `develop`:
   - `fix:` → `bug`
   - `feat:` → `enhancement`
   - `build:`, `ci:`, `docs:`, `test:`, `refactor:`, `chore:` → `task`

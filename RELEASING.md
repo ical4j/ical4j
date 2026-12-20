@@ -19,7 +19,7 @@ prepares `master`, pushes the tag, and then reviews and publishes the draft rele
 
 - Optional: give unlabelled PRs since the last release a label (`bug`, `enhancement`, `task`, `dependencies`,
   `security`), so they are grouped in the notes. PRs with a conventional title (`fix:`, `feat:`, `docs:` …) are labelled
-  automatically.
+  automatically when they merge.
 
 ## 2. Tag
 

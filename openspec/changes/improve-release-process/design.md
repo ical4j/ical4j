@@ -80,7 +80,7 @@ git describe --tags --abbrev=0 --match 'ical4j-*' --exclude '*-pre' <tag>^
 
 ### D4: Labels come from conventional PR titles
 
-`label-pr.yml` runs on `pull_request_target` with types `opened`, `edited` and `reopened`. It has `pull-requests: write` permission and **checks out no code**, so it never runs anything from the PR's branch. The title is passed through an environment variable, never interpolated into the script, to avoid script injection.
+`label-pr.yml` runs on **push to `develop`**, so it labels each PR as it merges. For every commit in the push, it looks up the merged PRs with `GET /repos/{repo}/commits/{sha}/pulls`; a merge queue push can carry several. It labels each PR from its final title. The job has `pull-requests: write` and **checks out no code**. The title is read from the API into a shell variable and never interpolated into the script, to avoid script injection.
 
 The prefix is matched case-insensitively, optionally followed by a scope (`fix(parser):`) and `!`:
 
@@ -94,7 +94,7 @@ The prefix is matched case-insensitively, optionally followed by a scope (`fix(p
 
 The workflow only adds labels; it never removes one, so labels applied by hand are kept. Titles without a prefix stay unlabelled and fall into "Other changes".
 
-`pull_request_target` is needed so the job can label PRs from forks. It is safe here because no PR code is checked out or run.
+*Alternative considered:* label on `pull_request_target` when a PR is opened or retitled. This was the first version, but it failed to start on every PR: GitHub restricts `pull_request_target` on public repositories unless a repository Actions policy allows it, and loosening that policy would apply to every workflow. A fork's `pull_request` run gets a read-only token, so it can't label. Labelling at merge time runs in the repository's own context, needs no policy change, and uses the title the PR was merged with. The cost is that open PRs are unlabelled until they merge, which the release notes don't need.
 
 ### D5: The RevAPI baseline is set by hand and checked by the workflow
 
@@ -116,7 +116,7 @@ The existing `acceptedBreaks` entries are keyed by old baseline versions. They b
 - **[A Gradle plugin download fails in CI and the publish job fails]** This has happened repeatedly with vanniktech 0.34.0. → `setup-gradle` caching reduces it. Re-running the failed jobs, or `make publishRelease`, retries without re-tagging. The release is still a draft, and the publish step is idempotent per version: Central rejects a duplicate version rather than overwriting it.
 - **[Partial publish: the upload succeeds but the automatic release fails on the Central side]** → `RELEASING.md` says to check the Central Portal deployments page before re-running.
 - **[Release secrets are available to every workflow on the repo]** That is already true for snapshots. → Open question: move the secrets to a protected `release` environment with a required reviewer.
-- **[`pull_request_target` misuse]** → The labeller has no checkout step and uses `GITHUB_TOKEN` only to add labels. The title is read from an environment variable.
+- **[A PR title is crafted to inject shell]** → The labeller has no checkout step and uses `GITHUB_TOKEN` only to add labels. The title is only matched with `sed` and never evaluated.
 - **[A contributor's "Release notes" text is wrong or inappropriate]** → The release is a draft, and the maintainer edits it before publishing.
 - **[The first real run is the 4.5.1 release]** → Before merging, dry-run the workflow on a fork with a throwaway tag, with the publish job skipped there because the secrets are absent. `verify`, `test` and the notes generation can then be tested.
 
