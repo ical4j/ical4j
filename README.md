@@ -16,7 +16,7 @@
 [RFC9074]: https://datatracker.ietf.org/doc/html/rfc9074
 [RFC9253]: https://www.rfc-editor.org/rfc/rfc9253.html
 
-[mavenrepo]: https://mvnrepository.com/artifact/org.mnode.ical4j/ical4j
+[Maven Central]: https://central.sonatype.com/artifact/org.mnode.ical4j/ical4j
 
 [Java Legacy Date-Time Code]: https://docs.oracle.com/javase/tutorial/datetime/iso/legacy.html
 
@@ -95,17 +95,18 @@ See the [security policy](SECURITY.md#supported-versions) for the release line t
 ### Dependencies
 
 For iCal4j 4.5.x, Maven and Gradle automatically include `slf4j-api`, `commons-codec`, `commons-lang3`
-and `threeten-extra`. Add the following dependencies only if you use the corresponding features.
+and `threeten-extra`. The table lists the optional features and any additional dependencies they need.
 
 | Optional feature | Maven dependency | Gradle capability |
 |---|---|---|
 | Caffeine timezone cache | `com.github.ben-manes.caffeine:caffeine` | `org.mnode.ical4j:ical4j-caffeine-timezone-cache` |
 | Filter expressions | `org.jparsec:jparsec` | `org.mnode.ical4j:ical4j-filter-expressions` |
 | Groovy DSL | `org.codehaus.groovy:groovy` | `org.mnode.ical4j:ical4j-groovy-dsl` |
+| Schema validation | No additional dependency | `org.mnode.ical4j:ical4j-schema-validation` |
 
 ### Release Downloads
 
-* [mavenrepo]
+Replace `ICAL4J_VERSION` in the examples below with the version you choose from [Maven Central].
 
 ### Install with Maven
 
@@ -113,7 +114,7 @@ and `threeten-extra`. Add the following dependencies only if you use the corresp
 <dependency>
     <groupId>org.mnode.ical4j</groupId>
     <artifactId>ical4j</artifactId>
-    <version>4.5.1</version>
+    <version>ICAL4J_VERSION</version>
 </dependency>
 ```
 
@@ -121,7 +122,7 @@ and `threeten-extra`. Add the following dependencies only if you use the corresp
 
 ```groovy
 dependencies {
-    implementation("org.mnode.ical4j:ical4j:4.5.1")
+    implementation("org.mnode.ical4j:ical4j:ICAL4J_VERSION")
 }
 ```
 
@@ -130,7 +131,8 @@ This example enables the Groovy DSL.
 
 ```groovy
 dependencies {
-    implementation("org.mnode.ical4j:ical4j:4.5.1") {
+    implementation("org.mnode.ical4j:ical4j:ICAL4J_VERSION")
+    implementation("org.mnode.ical4j:ical4j:ICAL4J_VERSION") {
         capabilities { requireCapability("org.mnode.ical4j:ical4j-groovy-dsl") }
     }
 }
