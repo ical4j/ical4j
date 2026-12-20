@@ -66,7 +66,7 @@ Release notes SHALL be generated from the pull requests merged since the previou
 
 #### Scenario: Pull requests are labelled from conventional titles
 
-- **WHEN** a pull request is opened, reopened or retitled with a title starting `fix`, `feat`, `deps`, `security`, or one of `build`, `ci`, `docs`, `test`, `refactor`, `perf`, `chore` (optionally with a scope and `!`, followed by `:`)
+- **WHEN** a pull request is merged into `develop` with a title starting `fix`, `feat`, `deps`, `security`, or one of `build`, `ci`, `docs`, `test`, `refactor`, `perf`, `chore` (optionally with a scope and `!`, followed by `:`)
 - **THEN** it MUST receive the label `bug`, `enhancement`, `dependencies`, `security` or `task` respectively
 - **AND** existing labels MUST NOT be removed
 - **AND** the labelling job MUST NOT check out or execute code from the pull request
