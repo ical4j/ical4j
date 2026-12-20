@@ -1,9 +1,9 @@
 BEGIN:VCALENDAR
-PRODID:-//tzurl.org//NONSGML Olson 2025a//EN
+PRODID:-//tzurl.org//NONSGML Olson 2026e//EN
 VERSION:2.0
 BEGIN:VTIMEZONE
-TZID:/tzurl.org/2025a/Europe/Vilnius
-LAST-MODIFIED:20250121T082934Z
+TZID:/tzurl.org/2026e/Europe/Vilnius
+LAST-MODIFIED:20261009T235636Z
 TZURL:https://www.tzurl.org/zoneinfo-global/Europe/Vilnius
 X-LIC-LOCATION:Europe/Vilnius
 X-PROLEPTIC-TZNAME:LMT

@@ -1,9 +1,9 @@
 BEGIN:VCALENDAR
-PRODID:-//tzurl.org//NONSGML Olson 2025a//EN
+PRODID:-//tzurl.org//NONSGML Olson 2026e//EN
 VERSION:2.0
 BEGIN:VTIMEZONE
-TZID:/tzurl.org/2025a/Asia/Kamchatka
-LAST-MODIFIED:20250121T082934Z
+TZID:/tzurl.org/2026e/Asia/Kamchatka
+LAST-MODIFIED:20261009T235636Z
 TZURL:https://www.tzurl.org/zoneinfo-global/Asia/Kamchatka
 X-LIC-LOCATION:Asia/Kamchatka
 X-PROLEPTIC-TZNAME:LMT
