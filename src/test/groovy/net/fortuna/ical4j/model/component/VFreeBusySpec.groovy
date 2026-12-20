@@ -130,6 +130,29 @@ class VFreeBusySpec extends Specification {
 		'Europe/Moscow'	| '2024-03-31T03:59:00Z'	| true
 	}
 
+	def 'overlapping zoned and UTC events are combined into one busy period in UTC [#688]'() {
+		setup: 'a zoned event and a UTC event that overlap, under an unrelated default timezone'
+		def originalDefault = TimeZone.default
+		TimeZone.setDefault(TimeZone.getTimeZone(defaultTimeZone))
+		Calendar calendar = mixedZonedAndUtcCalendar()
+
+		when: 'busy time is requested for a range covering both events'
+		VFreeBusy request = new VFreeBusy(Instant.parse(periodStart), Instant.parse(periodEnd))
+		VFreeBusy reply = new VFreeBusy(request, calendar.getComponents(Component.VEVENT))
+
+		then: 'the combined period keeps the zoned start instant and the UTC end instant'
+		reply.getProperties(FREEBUSY)*.value == expectedFreeBusy
+
+		cleanup:
+		TimeZone.setDefault(originalDefault)
+
+		where:
+		defaultTimeZone	| periodStart				| periodEnd					| expectedFreeBusy
+		'UTC'			| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T080000Z']
+		'Asia/Bangkok'	| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T080000Z']
+		'Europe/Moscow'	| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T080000Z']
+	}
+
 	/**
 	 * The calendar from #688: a daily event from 22:00 to 06:00, which spans eight hours of a normal night,
 	 * but only seven hours on 2024-03-30, the night of the Berlin spring transition.
@@ -144,6 +167,29 @@ class VFreeBusySpec extends Specification {
 				dtstart('20220309T220000', parameters: parameters { tzid_ 'Europe/Berlin' })
 				dtend('20220310T060000', parameters: parameters { tzid_ 'Europe/Berlin' })
 				rrule('FREQ=DAILY')
+			}
+		}
+	}
+
+	/**
+	 * A TZID event and a UTC event that overlap on the morning of the Berlin spring transition, as when a
+	 * freebusy reply combines the periods of differently labelled events into one.
+	 */
+	private Calendar mixedZonedAndUtcCalendar() {
+		builder.calendar {
+			prodid('-//Ben Fortuna//iCal4j 1.0//EN')
+			version('2.0')
+			vevent {
+				uid('1')
+				dtstamp('20240101T000000Z')
+				dtstart('20240330T220000', parameters: parameters { tzid_ 'Europe/Berlin' })
+				dtend('20240331T070000', parameters: parameters { tzid_ 'Europe/Berlin' })
+			}
+			vevent {
+				uid('2')
+				dtstamp('20240101T000000Z')
+				dtstart('20240331T040000Z')
+				dtend('20240331T080000Z')
 			}
 		}
 	}

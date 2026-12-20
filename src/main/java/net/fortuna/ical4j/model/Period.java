@@ -561,13 +561,17 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
 
     /**
      * Resolves the end of a period with a zoned start to an instant. The start and end of a period may
-     * differ in type (for example, when overlapping periods of a zoned and a floating event are combined),
-     * so a zoned end lies at its own instant, and a floating end is resolved in the supplied zone as for a
-     * floating period.
+     * differ in type (for example, when overlapping periods of a zoned and a floating or UTC event are
+     * combined), so a zoned, UTC or offset end lies at its own instant, and a floating end is resolved
+     * in the supplied zone as for a floating period.
      */
     private Instant zonedPeriodEndInstant(ZoneId zoneId) {
         if (end instanceof ZonedDateTime) {
             return ((ZonedDateTime) end).toInstant();
+        } else if (end instanceof Instant) {
+            return (Instant) end;
+        } else if (end instanceof OffsetDateTime) {
+            return ((OffsetDateTime) end).toInstant();
         }
         // calculate zone offset based on current applicable rules
         return LocalDateTime.from(end).toInstant(zoneId.getRules().getOffset(Instant.now()));
