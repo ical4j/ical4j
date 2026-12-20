@@ -48,6 +48,7 @@ import java.time.chrono.IsoChronology;
 import java.time.temporal.*;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -280,6 +281,9 @@ public class Recur<T extends Temporal> implements Serializable {
     private transient Logger log = LoggerFactory.getLogger(Recur.class);
 
     private static final Comparator<Temporal> CANDIDATE_SORTER = TemporalComparator.INSTANCE;
+
+    private static final List<Month> ALL_MONTHS = IntStream.rangeClosed(1, 12).mapToObj(Month::valueOf)
+            .collect(Collectors.toUnmodifiableList());
 
     private Frequency frequency;
 
@@ -1134,6 +1138,11 @@ public class Recur<T extends Temporal> implements Serializable {
         // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
         if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
             monthRule = new ByMonthRule<>(monthList, frequency, skip);
+        } else if (frequency == Frequency.YEARLY && !monthDayList.isEmpty() && weekNoList.isEmpty()
+                && yearDayList.isEmpty()) {
+            // In a YEARLY rule BYMONTHDAY expands to days of every month of the year, not only of the month of
+            // the seed (RFC 5545 §3.3.10).
+            monthRule = new ByMonthRule<>(ALL_MONTHS, frequency, skip);
         }
         if (!weekNoList.isEmpty()) {
             weekNoRule = new ByWeekNoRule<T>(weekNoList, frequency, WeekDay.getDayOfWeek(weekStartDay));
