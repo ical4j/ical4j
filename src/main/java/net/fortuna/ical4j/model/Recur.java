@@ -917,6 +917,9 @@ public class Recur<T extends Temporal> implements Serializable {
                     break;
                 }
                 incrementMultiplier = skipExcludedHours(seed, candidateSeed, incrementMultiplier);
+                if (incrementMultiplier < 0) {
+                    break;
+                }
             }
             candidateSeed = increment(seed, incrementMultiplier++);
         }
@@ -936,19 +939,20 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     /**
-     * The multiplier of the next increment to try after a candidate without dates. BYMONTH, BYDAY and BYHOUR limit an
-     * HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments between two of those hours
-     * can be more than the search steps through one at a time (thousands of them, against a limit of
-     * {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first increment that
-     * is, instead of the next increment.
+     * The multiplier of the next increment to try after a candidate without dates. BYMONTH, BYYEARDAY, BYMONTHDAY,
+     * BYDAY and BYHOUR limit an HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments
+     * between two of those hours can be more than the search steps through one at a time (thousands of them, against
+     * a limit of {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first
+     * increment that is, instead of the next increment.
      *
      * @param seed       the start date of the first instance of this recurrence
      * @param candidate  the candidate seed that has no dates
      * @param multiplier the multiplier of the next increment
-     * @return the multiplier to use, which is not less than {@code multiplier}
+     * @return the multiplier to use, which is not less than {@code multiplier}, or -1 if no later day meets the limits
      */
     long skipExcludedHours(final T seed, final T candidate, final long multiplier) {
-        if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty())
+        if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty()
+                && monthDayList.isEmpty() && yearDayList.isEmpty())
                 || !candidate.isSupported(ChronoField.NANO_OF_DAY)
                 || !candidate.isSupported(ChronoField.DAY_OF_WEEK)
                 || !candidate.isSupported(ChronoField.MONTH_OF_YEAR)) {
@@ -959,10 +963,12 @@ public class Recur<T extends Temporal> implements Serializable {
         // a limit that no hour meets (such as BYDAY with a day twice a year) is left to the increment count
         for (int i = 0; i < 366 * 8 * 24; i++) {
             if (!isLimitedDay(limited)) {
-                limited = limited.with(ChronoField.NANO_OF_DAY, 0).plus(1, ChronoUnit.DAYS);
+                // set the time last: a day that starts after a DST gap must not move the start of the next day
+                limited = withEarlierOffsetAtOverlap(limited.plus(1, ChronoUnit.DAYS).with(ChronoField.NANO_OF_DAY, 0));
             } else if (!isLimitedHour(limited)) {
-                limited = limited.with(ChronoField.NANO_OF_DAY, limited.get(ChronoField.HOUR_OF_DAY) * 3_600_000_000_000L)
-                        .plus(1, ChronoUnit.HOURS);
+                // add the rest of the hour: setting its start would repeat an hour that a 30 minute DST overlap splits
+                limited = limited.plus(
+                        3_600_000_000_000L - limited.getLong(ChronoField.NANO_OF_DAY) % 3_600_000_000_000L, ChronoUnit.NANOS);
             } else {
                 if (i == 0) {
                     return multiplier;
@@ -975,16 +981,20 @@ public class Recur<T extends Temporal> implements Serializable {
                 return next;
             }
         }
-        return multiplier;
+        // over a century of excluded days: a rule such as BYMONTH=2;BYMONTHDAY=31 has no more dates
+        return isLimitedDay(limited) ? multiplier : -1;
     }
 
+    @SuppressWarnings("unchecked")
     private boolean isLimitedDay(final Temporal date) {
         // initialised by initRules, which getDates and getNextDate call before skipExcludedHours..
         final Set<Integer> months = Objects.requireNonNull(limitMonths);
         final Set<DayOfWeek> days = Objects.requireNonNull(limitDays);
         final boolean monthMatches = months.isEmpty() || months.contains(date.get(ChronoField.MONTH_OF_YEAR));
         final boolean dayMatches = days.isEmpty() || days.contains(DayOfWeek.of(date.get(ChronoField.DAY_OF_WEEK)));
-        return monthMatches && dayMatches;
+        return monthMatches && dayMatches
+                && (yearDayRule == null || !yearDayRule.apply(List.of((T) date)).isEmpty())
+                && (monthDayRule == null || !monthDayRule.apply(List.of((T) date)).isEmpty());
     }
 
     private boolean isLimitedHour(final Temporal date) {

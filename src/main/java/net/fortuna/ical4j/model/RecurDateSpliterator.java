@@ -155,6 +155,10 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
                 }
                 if (!candidates.hasNext()) {
                     incrementMultiplier = recur.skipExcludedHours(seed, candidateSeed, incrementMultiplier);
+                    if (incrementMultiplier < 0) {
+                        advance = false;
+                        break;
+                    }
                 }
                 candidateSeed = recur.increment(seed, incrementMultiplier++);
             }
