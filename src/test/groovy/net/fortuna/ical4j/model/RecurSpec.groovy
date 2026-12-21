@@ -275,6 +275,36 @@ class RecurSpec extends Specification {
     }
 
     @Unroll
+    def 'verify BYDAY offsets that limit BYMONTHDAY or BYYEARDAY: #rule'() {
+        setup: 'parse recurrence rule'
+        def recur = new Recur(rule)
+        def startDate = TemporalAdapter.parse('20260101').temporal
+        def endDate = TemporalAdapter.parse(end).temporal
+        def expectedDates = []
+        expected.each {
+            expectedDates << TemporalAdapter.parse(it).temporal
+        }
+
+        expect:
+        recur.getDates(startDate, endDate) == expectedDates
+
+        where:
+        rule                                                      | end        || expected
+        'FREQ=MONTHLY;BYDAY=2TU;BYMONTHDAY=8,9,10,11,12,13,14'    | '20260430' || ['20260113', '20260210', '20260310', '20260414']
+        'FREQ=MONTHLY;BYDAY=2FR;BYMONTHDAY=13'                    | '20261231' || ['20260213', '20260313', '20261113']
+        'FREQ=MONTHLY;BYDAY=-1FR;BYMONTHDAY=25,26,27'             | '20260701' || ['20260227', '20260327', '20260626']
+        // the offset counts the days of the month, not the days that BYMONTHDAY leaves
+        'FREQ=MONTHLY;BYDAY=2FR;BYMONTHDAY=1,2,9,16'              | '20261231' || ['20260109', '20261009']
+        'FREQ=MONTHLY;BYDAY=2FR,SU;BYMONTHDAY=1,13'               | '20260401' || ['20260201', '20260213', '20260301', '20260313']
+        // the offset is within the month if BYMONTH is present, otherwise within the year
+        'FREQ=YEARLY;BYMONTH=2,3,11;BYDAY=2FR;BYMONTHDAY=13'      | '20261231' || ['20260213', '20260313', '20261113']
+        'FREQ=YEARLY;BYDAY=2FR;BYMONTHDAY=9,13'                   | '20261231' || ['20260109']
+        'FREQ=YEARLY;BYDAY=-1FR;BYMONTHDAY=25,30'                 | '20261231' || ['20261225']
+        'FREQ=YEARLY;BYMONTH=5;BYDAY=3MO;BYYEARDAY=135,138,139'   | '20261231' || ['20260518']
+        'FREQ=YEARLY;BYDAY=20MO;BYYEARDAY=135,138,139'            | '20261231' || ['20260518']
+    }
+
+    @Unroll
     def 'verify byyearday recurrence rules: #rule'() {
         setup: 'parse recurrence rule'
         def recur = new Recur("FREQ=YEARLY;BYYEARDAY=$rule")

@@ -1162,7 +1162,16 @@ public class Recur<T extends Temporal> implements Serializable {
             monthDayRule = new ByMonthDayRule<>(monthDayList, frequency, skip);
         }
         if (!dayList.isEmpty()) {
-            dayRule = new ByDayRule<>(dayList, deriveFilterType(), WeekDay.getDayOfWeek(weekStartDay));
+            Frequency filterType = deriveFilterType();
+            // BYMONTHDAY and BYYEARDAY make BYDAY a limit, but its offsets still count within the month or year
+            // (RFC 5545 §3.3.10). Offsets are not allowed with other frequencies or with BYWEEKNO.
+            boolean limitOffsets = filterType == Frequency.DAILY && weekNoList.isEmpty()
+                    && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY)
+                    && dayList.stream().anyMatch(day -> day.getOffset() != 0);
+            if (limitOffsets) {
+                filterType = monthList.isEmpty() ? frequency : Frequency.MONTHLY;
+            }
+            dayRule = new ByDayRule<>(dayList, filterType, WeekDay.getDayOfWeek(weekStartDay), limitOffsets);
         }
         if (!hourList.isEmpty()) {
             hourRule = new ByHourRule<>(hourList, frequency);
