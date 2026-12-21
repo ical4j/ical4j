@@ -29,40 +29,34 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package net.fortuna.ical4j.model.property
+package net.fortuna.ical4j.groovy.builder
 
-
-import net.fortuna.ical4j.model.ParameterList
-import net.fortuna.ical4j.model.Property
-
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
 /**
- * * A factory for creating Property instances in Groovy.
- * * This class extends AbstractPropertyFactory and provides methods to create
- * * and manage Property objects within a Groovy builder context.
+ * A factory for creating ParameterList instances in Groovy.
+ * This class extends AbstractFactory and provides methods to create
+ * and manage ParameterList objects within a Groovy builder context.
+ *
+ * $Id$
+ *
+ * Created on: 03/08/2009
  *
  * @author fortuna
  *
  */
-class DefaultPropertyFactory extends AbstractPropertyFactory {
+class ParameterListFactory extends AbstractFactory {
 
-	Class<? extends Property> klass
-
-    Object newInstance(FactoryBuilderSupport builder, name, value, Map attributes) throws InstantiationException,
-            IllegalAccessException {
-        def property
-        if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, klass)) {
-            property = value.copy()
-        } else if (attributes['value']) {
-			property = super.newInstance(builder, name, attributes.remove('value'), attributes)
-        } else {
-			property = super.newInstance(builder, name, value, attributes)
-        }
-        property.prefix = propertyPrefix
-        return property
+    Object newInstance(FactoryBuilderSupport builder, Object name, Object value, Map attributes) throws InstantiationException, IllegalAccessException {
+        return new ArrayList<Parameter>()
     }
     
-    protected Object newInstance(parameters, value) {
-		def constructor = klass.getConstructor(ParameterList, String)
-        constructor.newInstance(new ParameterList((List) parameters), value)
+    void setChild(FactoryBuilderSupport build, Object parent, Object child) {
+        if (child instanceof Parameter) {
+            parent.add(child)
+        }
     }
 }
+

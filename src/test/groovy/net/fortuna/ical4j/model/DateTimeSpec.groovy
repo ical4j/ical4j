@@ -31,6 +31,8 @@
  */
 package net.fortuna.ical4j.model
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.component.VTimeZone
 import spock.lang.Ignore
 import spock.lang.Shared

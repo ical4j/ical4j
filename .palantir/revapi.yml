@@ -4996,3 +4996,77 @@ acceptedBreaks:
       old: "method net.fortuna.ical4j.model.FluentComponent net.fortuna.ical4j.model.FluentComponent::withProperty(net.fortuna.ical4j.model.Property) @ net.fortuna.ical4j.model.component.CalendarComponent"
       new: "method net.fortuna.ical4j.model.component.CalendarComponent net.fortuna.ical4j.model.component.CalendarComponent::withProperty(net.fortuna.ical4j.model.Property)"
       justification: "covariant_fluent_target: CalendarComponent overrides withProperty() with a covariant return type (#758); javac generates a bridge method with the old signature"
+  "4.5.1":
+    org.mnode.ical4j:ical4j:
+    - code: "java.class.removed"
+      old: "class groovy.runtime.metaclass.net.fortuna.ical4j.model.ComponentListMetaClass"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class groovy.runtime.metaclass.net.fortuna.ical4j.model.ParameterListMetaClass"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class groovy.runtime.metaclass.net.fortuna.ical4j.model.PropertyListMetaClass"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.groovy.DurExtension"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.groovy.ParameterListExtension"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.groovy.PeriodExtension"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.groovy.PropertyListExtension"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.CalendarFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.ComponentFactoryWrapper"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.ContentBuilder"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.ParameterFactoryWrapper"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.ParameterListFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.PropertyFactoryWrapper"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.component.XComponentFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.parameter.XParameterFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.property.AbstractPropertyFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.property.DefaultPropertyFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"
+    - code: "java.class.removed"
+      old: "class net.fortuna.ical4j.model.property.XPropertyFactory"
+      justification: "Groovy DSL, extensions and metaclasses moved to the ical4j-groovy\
+        \ artifact (#1029)"

@@ -1,5 +1,9 @@
-package net.fortuna.ical4j.model
+package net.fortuna.ical4j.groovy.builder
 
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
 import net.fortuna.ical4j.model.ParameterFactory
 
 /**

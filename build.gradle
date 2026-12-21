@@ -47,10 +47,6 @@ java {
         usingSourceSet(sourceSets.main)
     }
 
-    registerFeature('groovyDsl') {
-        usingSourceSet(sourceSets.main)
-    }
-
     registerFeature('schemaValidation') {
         usingSourceSet(sourceSets.main)
     }
@@ -65,16 +61,7 @@ configurations.matching { it.name == 'errorprone' || it.name.endsWith('nnotation
     }
 }
 
-// Keep the consumer runtime separate from the Groovy 3 compiler and Spock.
-configurations {
-    groovy6TestRuntime {
-        canBeConsumed = false
-        extendsFrom implementation
-    }
-}
-
 dependencies {
-    groovy6TestRuntime libs.groovy6, libs.log4j.slf4j2
     // static analysis: NullAway checks the JSpecify nullness annotations (see compileJava below)
     errorprone libs.errorprone.core, libs.nullaway
 
@@ -95,16 +82,14 @@ dependencies {
     // optional parser for filter expressions..
     filterExpressionsImplementation libs.jparsec
 
-    // optional groovy DSL for calendar builder..
-    groovyDslImplementation libs.groovy
-    //groovyDslImplementation "org.codehaus.groovy:groovy-dateutil:$groovyVersion"
-
     // optional JSON schema validation for structured-data..
 //    schemaValidationImplementation "com.github.erosb:json-sKema:$jsonSkemaVersion"
 
 //    annotationProcessor "biz.aQute.bnd:biz.aQute.bndlib:$bndVersion"
 
-    testImplementation libs.log4j.core, libs.log4j.slf4j2, libs.tagsoup,
+    // Many specs build their fixtures with the Groovy DSL, which now lives in its own module.
+    testImplementation project(':ical4j-groovy')
+    testImplementation libs.groovy, libs.log4j.core, libs.log4j.slf4j2, libs.tagsoup,
             libs.groovy.xml, libs.groovy.test, libs.junit.jupiter, libs.hamcrest,
             platform(libs.spock.bom), libs.spock.core
 
@@ -169,17 +154,6 @@ tasks.register('timezoneIndependenceTest', Test) {
         includeTestsMatching 'net.fortuna.ical4j.model.ZoneRulesTimezoneIndependenceTest'
     }
 }
-// Groovy 6 can't load the extensions until the Groovy classes are compiled with invokedynamic, which breaks
-// Android builds below API 26 while they ship in the core jar (#1029). Not part of check until they move to
-// their own module; run it on its own to see the current state.
-tasks.register('groovy6ExtensionTest', JavaExec) {
-    group = 'verification'
-    description = 'Runs the published extensions with Groovy 6.'
-    classpath = files(tasks.named('jar')) + configurations.groovy6TestRuntime
-    mainClass = 'groovy.ui.GroovyMain'
-    args file('src/test/resources/groovyExtensions.groovy')
-}
-
 check.dependsOn 'timezoneIndependenceTest'
 
 apply from: "gradle/fuzz.gradle"

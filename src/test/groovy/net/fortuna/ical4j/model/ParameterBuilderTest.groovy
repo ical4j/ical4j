@@ -1,6 +1,8 @@
 package net.fortuna.ical4j.model
 
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.parameter.Value
 import net.fortuna.ical4j.model.parameter.XParameter
 import net.fortuna.ical4j.util.CompatibilityHints

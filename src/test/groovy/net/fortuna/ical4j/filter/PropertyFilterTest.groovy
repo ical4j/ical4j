@@ -1,6 +1,7 @@
 package net.fortuna.ical4j.filter
 
-import net.fortuna.ical4j.model.ContentBuilder
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.component.VEvent
 import net.fortuna.ical4j.model.parameter.Role
 import net.fortuna.ical4j.model.property.Attendee

@@ -32,6 +32,8 @@
 package net.fortuna.ical4j.model
 
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import java.time.format.DateTimeFormatter
 
 class DateTimeFormattingTest extends GroovyTestCase {

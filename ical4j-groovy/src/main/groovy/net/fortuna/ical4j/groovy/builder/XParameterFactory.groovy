@@ -29,49 +29,42 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package net.fortuna.ical4j.model.component
+package net.fortuna.ical4j.groovy.builder
 
-import net.fortuna.ical4j.model.Property
-import net.fortuna.ical4j.model.PropertyList
-
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
 /**
- * A factory for creating XComponent instances in Groovy.
+ * A factory for creating XParameter instances in Groovy.
  * This class extends AbstractFactory and provides methods to create
- * and manage XComponent objects within a Groovy builder context.
+ * and manage XParameter objects within a Groovy builder context.
  *
  * @author fortuna
  *
  */
-class XComponentFactory extends AbstractFactory {
+class XParameterFactory extends AbstractFactory {
 
+    @Override
+    Object newInstance(FactoryBuilderSupport builder, Object name, Object value, Map attributes) throws InstantiationException, IllegalAccessException {
+        XParameter parameter
+        if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, XParameter)) {
+            parameter = (XParameter) value
+        }
+        else {
+            String paramName = attributes.remove('name')
+            if (paramName == null) {
+                paramName = value
+            }
+            String paramValue = attributes.remove('value')
+            parameter = [paramName, paramValue]
+        }
+        return parameter
+    }
 
-     Object newInstance(FactoryBuilderSupport builder, Object name, Object value, Map attributes) throws InstantiationException, IllegalAccessException {
-         def component
-         if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, XComponent.class)) {
-             component = (XComponent) value.copy()
-         }
-         else {
-             def componentName = attributes.remove('name')
-             if (componentName == null) {
-                 componentName = value
-             }
-             def properties = attributes.remove('properties')
-             if (properties == null) {
-                 properties = []
-             }
-             component = newInstance(componentName, properties)
-         }
-         return component
-     }
-     
-     protected static Object newInstance(def name, def properties) {
-         return new XComponent((String) name, new PropertyList((List) properties))
-     }
-     
-     void setChild(FactoryBuilderSupport build, Object parent, Object child) {
-         if (child instanceof Property) {
-             parent.add(child)
-         }
-     }
+    @Override
+    boolean isLeaf() {
+        return true
+    }
 }
 

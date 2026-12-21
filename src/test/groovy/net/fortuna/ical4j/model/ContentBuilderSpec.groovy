@@ -32,6 +32,8 @@
 package net.fortuna.ical4j.model
 
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.property.LastModified
 import net.fortuna.ical4j.model.property.Source
 import net.fortuna.ical4j.model.property.XProperty
