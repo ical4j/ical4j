@@ -8,6 +8,7 @@ import net.fortuna.ical4j.util.TimeZones;
 
 import java.io.Serializable;
 import java.time.DayOfWeek;
+import java.time.Year;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalField;
 import java.util.List;
@@ -124,6 +125,10 @@ abstract class AbstractDateExpansionRule<T extends Temporal> implements Transfor
 
     int getDayOfYear(T date) {
         return getTemporalField(date, DAY_OF_YEAR);
+    }
+
+    int getDayOfYearFromEnd(T date) {
+        return getDayOfYear(date) - Year.of(getYear(date)).length() - 1;
     }
 
     Month getMonth(T date) {
