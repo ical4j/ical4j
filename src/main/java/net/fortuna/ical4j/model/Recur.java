@@ -47,6 +47,7 @@ import java.time.chrono.Chronology;
 import java.time.chrono.IsoChronology;
 import java.time.temporal.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -882,6 +883,7 @@ public class Recur<T extends Temporal> implements Serializable {
         final Set<T> occurrences = new HashSet<>();
         int noCandidateIncrementCount = 0;
         T candidate = candidateSeed;
+        final AtomicInteger skipBudget = new AtomicInteger(SKIP_BUDGET);
 
         while (true) {
             if (getUntil() != null && TemporalAdapter.isAfter(candidate, getUntil())) {
@@ -895,6 +897,7 @@ public class Recur<T extends Temporal> implements Serializable {
             final List<T> candidates = getCandidates(seed, candidateSeed);
             if (!candidates.isEmpty()) {
                 noCandidateIncrementCount = 0;
+                skipBudget.set(SKIP_BUDGET);
 
                 for (T candidate1 : candidates) {
                     candidate = candidate1;
@@ -916,7 +919,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 if ((maxIncrementCount > 0) && (noCandidateIncrementCount > maxIncrementCount)) {
                     break;
                 }
-                incrementMultiplier = skipExcludedHours(seed, candidateSeed, incrementMultiplier);
+                incrementMultiplier = skipExcludedHours(seed, candidateSeed, incrementMultiplier, skipBudget);
                 if (incrementMultiplier < 0) {
                     break;
                 }
@@ -939,6 +942,12 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     /**
+     * The days and hours {@link #skipExcludedHours} may scan before a search finds a date. A budget per search, not per
+     * call, bounds rules whose interval never reaches a BYHOUR value.
+     */
+    static final int SKIP_BUDGET = 366 * 8 * 24;
+
+    /**
      * The multiplier of the next increment to try after a candidate without dates. BYMONTH, BYYEARDAY, BYMONTHDAY,
      * BYDAY and BYHOUR limit an HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments
      * between two of those hours can be more than the search steps through one at a time (thousands of them, against
@@ -948,9 +957,10 @@ public class Recur<T extends Temporal> implements Serializable {
      * @param seed       the start date of the first instance of this recurrence
      * @param candidate  the candidate seed that has no dates
      * @param multiplier the multiplier of the next increment
-     * @return the multiplier to use, which is not less than {@code multiplier}, or -1 if no later day meets the limits
+     * @param budget     the steps left to scan before a date is found, shared by the calls of one search
+     * @return the multiplier to use, which is not less than {@code multiplier}, or -1 to end the search
      */
-    long skipExcludedHours(final T seed, final T candidate, final long multiplier) {
+    long skipExcludedHours(final T seed, final T candidate, final long multiplier, final AtomicInteger budget) {
         if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty()
                 && monthDayList.isEmpty() && yearDayList.isEmpty())
                 || !candidate.isSupported(ChronoField.NANO_OF_DAY)
@@ -961,7 +971,7 @@ public class Recur<T extends Temporal> implements Serializable {
 
         Temporal limited = candidate;
         // a limit that no hour meets (such as BYDAY with a day twice a year) is left to the increment count
-        for (int i = 0; i < 366 * 8 * 24; i++) {
+        for (int i = 0; budget.getAndDecrement() > 0; i++) {
             if (!isLimitedDay(limited)) {
                 // set the time last: a day that starts after a DST gap must not move the start of the next day
                 limited = withEarlierOffsetAtOverlap(limited.plus(1, ChronoUnit.DAYS).with(ChronoField.NANO_OF_DAY, 0));
@@ -981,8 +991,8 @@ public class Recur<T extends Temporal> implements Serializable {
                 return next;
             }
         }
-        // over a century of excluded days: a rule such as BYMONTH=2;BYMONTHDAY=31 has no more dates
-        return isLimitedDay(limited) ? multiplier : -1;
+        // over a century scanned without a date: the rule (such as BYMONTH=2;BYMONTHDAY=31) has no more
+        return -1;
     }
 
     @SuppressWarnings("unchecked")

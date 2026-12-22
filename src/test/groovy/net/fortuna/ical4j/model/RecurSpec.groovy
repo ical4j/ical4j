@@ -612,6 +612,21 @@ class RecurSpec extends Specification {
         recur.getNextDate(seed, seed) == ZonedDateTime.of(2015, 4, 5, 3, 0, 0, 0, zoneId)
     }
 
+    @Unroll
+    @Timeout(2)
+    def 'test sub-daily rule whose interval never reaches BYHOUR ends quickly: #rule'() {
+        given: 'a rule for 10:00 whose increments from 9:00 stay at 9:00 in February'
+        ZoneId zoneId = ZoneId.of('Europe/Berlin')
+        ZonedDateTime seed = ZonedDateTime.of(2026, 1, 1, 9, 0, 0, 0, zoneId)
+
+        expect: 'the search ends without a date'
+        new Recur<ZonedDateTime>(rule).getNextDate(seed, seed) == null
+
+        where:
+        rule << ['FREQ=HOURLY;INTERVAL=24;BYHOUR=10;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO',
+                 'FREQ=SECONDLY;INTERVAL=86400;BYHOUR=10;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO']
+    }
+
     def 'test BYDAY with MINUTELY precision'() {
         given: 'a recurrence rule'
         Recur<LocalDateTime> recur = new Recur.Builder<LocalDateTime>().frequency(Frequency.DAILY).interval(1)
