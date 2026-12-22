@@ -28,6 +28,8 @@ public class ByDayRule<T extends Temporal> extends AbstractDateExpansionRule<T> 
 
     private final WeekFields weekFields;
 
+    private final boolean limit;
+
     public ByDayRule(T seed, Frequency frequency) {
         this(seed, frequency, null);
     }
@@ -35,6 +37,7 @@ public class ByDayRule<T extends Temporal> extends AbstractDateExpansionRule<T> 
     public ByDayRule(T seed, Frequency frequency, @Nullable DayOfWeek firstDayOfWeek) {
         super(frequency);
         this.dayList = new WeekDayList(WeekDay.getWeekDay(getDayOfWeek(seed)));
+        this.limit = false;
         if (firstDayOfWeek != null) {
             weekFields = WeekFields.of(firstDayOfWeek, 1);
         } else {
@@ -48,8 +51,17 @@ public class ByDayRule<T extends Temporal> extends AbstractDateExpansionRule<T> 
     }
 
     public ByDayRule(List<WeekDay> dayList, Frequency frequency, @Nullable DayOfWeek firstDayOfWeek) {
+        this(dayList, frequency, firstDayOfWeek, false);
+    }
+
+    /**
+     * @param limit if true, limit the dates instead of expanding them, with offsets that count within the month
+     *              (MONTHLY) or the year (YEARLY)
+     */
+    public ByDayRule(List<WeekDay> dayList, Frequency frequency, @Nullable DayOfWeek firstDayOfWeek, boolean limit) {
         super(frequency);
         this.dayList = dayList;
+        this.limit = limit;
         if (firstDayOfWeek != null) {
             weekFields = WeekFields.of(firstDayOfWeek, 1);
         } else {
@@ -62,6 +74,9 @@ public class ByDayRule<T extends Temporal> extends AbstractDateExpansionRule<T> 
     public List<T> apply(List<T> dates) {
         if (dayList.isEmpty()) {
             return dates;
+        }
+        if (limit) {
+            return dates.stream().filter(this::matchesOffset).collect(Collectors.toList());
         }
         final List<T> weekDayDates = new ArrayList<>();
 
@@ -85,6 +100,15 @@ public class ByDayRule<T extends Temporal> extends AbstractDateExpansionRule<T> 
             weekDayDates.addAll(filtered);
         }
         return weekDayDates;
+    }
+
+    private boolean matchesOffset(T date) {
+        boolean monthly = getFrequency() == Frequency.MONTHLY;
+        int daysBefore = (monthly ? getDayOfMonth(date) : getDayOfYear(date)) - 1;
+        int daysAfter = monthly ? -getDayOfMonthFromEnd(date) - 1 : Year.of(getYear(date)).length() - daysBefore - 1;
+        return dayList.stream().filter(day -> WeekDay.getDayOfWeek(day) == getDayOfWeek(date))
+                .mapToInt(WeekDay::getOffset)
+                .anyMatch(offset -> offset == 0 || offset == daysBefore / 7 + 1 || offset == -(daysAfter / 7 + 1));
     }
 
     private class LimitFilter implements Function<T, List<T>> {
