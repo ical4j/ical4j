@@ -36,6 +36,15 @@ public class ZoneRulesBuilder {
 
     private static final Logger LOG = LoggerFactory.getLogger(ZoneRulesBuilder.class);
 
+    /**
+     * Upper bound on the historical transition onsets collected from all the observances of one VTIMEZONE. Each
+     * observance is bounded on its own (see {@link Observance#getRecurrenceOnsets}), but a definition may hold any
+     * number of observances, and the transitions are retained in the zone rules. A full-history definition has a
+     * few hundred transitions and one written from 1601 (Microsoft Outlook) under a thousand; once this is reached
+     * the remaining observances are left out of the historical transitions.
+     */
+    static final int MAX_TRANSITION_ONSETS = 10 * Observance.MAX_RECURRENCE_ONSETS;
+
     private @Nullable VTimeZone vTimeZone;
 
     public ZoneRulesBuilder vTimeZone(VTimeZone vTimeZone) {
@@ -73,7 +82,14 @@ public class ZoneRulesBuilder {
                 .map(obs -> obs.<TzOffsetTo>getRequiredProperty(Property.TZOFFSETTO).getOffset())
                 .distinct().limit(2).count() > 1;
 
+        int onsetCount = 0;
         for (Observance observance : observances) {
+            if (onsetCount >= MAX_TRANSITION_ONSETS) {
+                LOG.warn("VTIMEZONE reached the limit of {} transition onsets; {} observance(s) not included in the "
+                        + "historical transitions", MAX_TRANSITION_ONSETS,
+                        observances.size() - observances.indexOf(observance));
+                break;
+            }
             Optional<TzOffsetFrom> offsetFrom = observance.getProperty(TZOFFSETFROM);
             TzOffsetTo offsetTo = observance.getRequiredProperty(Property.TZOFFSETTO);
 
@@ -116,34 +132,12 @@ public class ZoneRulesBuilder {
 
                 final OffsetDateTime seed = startDate.atOffset(offset);
                 final OffsetDateTime limit = periodEnd.atOffset(offset);
-                final List<RRule<OffsetDateTime>> rrules = observance.getProperties(Property.RRULE);
-                for (RRule<OffsetDateTime> rrule : rrules) {
-                    final var recur = rrule.getRecur();
-                    // A single period's BY* cross-product is materialised in full by the recurrence
-                    // engine before the onset cap below can apply, so a rule whose per-period expansion
-                    // is itself unbounded (e.g. BYYEARDAY x BYHOUR x BYMINUTE x BYSECOND) would exhaust
-                    // memory regardless of the cap. A real observance has a per-period product of one,
-                    // so skipping such a rule affects crafted input only (the DTSTART onset is retained).
-                    final long perPeriod = recur.getMaxCandidatesPerPeriod();
-                    if (perPeriod > Observance.MAX_RECURRENCE_ONSETS) {
-                        LOG.warn("Ignoring observance RRULE with an excessive per-period expansion ({} "
-                                + "candidates) when building zone rules", perPeriod);
-                        continue;
-                    }
-                    // Bound the expansion: a real observance recurs yearly, so the window [DTSTART, now]
-                    // yields at most a few hundred onsets, while a crafted sub-yearly frequency (e.g.
-                    // FREQ=HOURLY) with an early DTSTART would otherwise expand to millions from a few
-                    // hundred bytes of parsed calendar data. Observance.MAX_RECURRENCE_ONSETS caps the
-                    // number of onsets generated.
-                    final List<OffsetDateTime> expanded = recur.getDates(seed, seed, limit,
-                            Observance.MAX_RECURRENCE_ONSETS);
-                    if (expanded.size() >= Observance.MAX_RECURRENCE_ONSETS) {
-                        LOG.warn("Observance RRULE reached the onset expansion cap of {} when building zone "
-                                + "rules; historical transitions beyond the cap are omitted",
-                                Observance.MAX_RECURRENCE_ONSETS);
-                    }
-                    expanded.forEach(d -> onsets.add(d.toLocalDateTime()));
-                }
+                // Bound the expansion: a real observance recurs yearly, so the window [DTSTART, now]
+                // yields at most a few hundred onsets, while a crafted sub-yearly frequency (e.g.
+                // FREQ=HOURLY) with an early DTSTART would otherwise expand to millions from a few
+                // hundred bytes of parsed calendar data. The observance applies one budget to all of its
+                // RRULEs (Observance.MAX_RECURRENCE_ONSETS, Observance.MAX_RECURRENCE_EXPANSION).
+                observance.getRecurrenceOnsets(seed, limit).forEach(d -> onsets.add(d.toLocalDateTime()));
                 final List<RDate<LocalDateTime>> rdates = observance.getProperties(Property.RDATE);
                 for (RDate<LocalDateTime> rdate : rdates) {
                     // RDATE may carry either date-time values or periods (VALUE=PERIOD); the period
@@ -161,6 +155,7 @@ public class ZoneRulesBuilder {
                     });
                 }
 
+                onsetCount += onsets.size();
                 for (LocalDateTime onset : onsets) {
                     if (recordStandardOffset) {
                         standardOffsets.put(onset.toInstant(offset), next);
