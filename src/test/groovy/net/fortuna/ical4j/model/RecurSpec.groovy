@@ -844,6 +844,27 @@ class RecurSpec extends Specification {
         ]
     }
 
+    def 'verify equality with an equal WKST that is another instance'() {
+        given: 'a recurrence rule parsed from a string'
+        def recur = new Recur<LocalDate>('FREQ=WEEKLY;WKST=MO;BYDAY=TU')
+
+        and: 'a copy with an equal week start day that is not the same instance'
+        def copy = new Recur.Builder<LocalDate>(recur).weekStartDay(new WeekDay('MO')).build()
+
+        and: 'a copy made by serialization'
+        def bytes = new ByteArrayOutputStream()
+        new ObjectOutputStream(bytes).withCloseable { it.writeObject(recur) }
+        def restored = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())).withCloseable { it.readObject() }
+
+        expect:
+        recur.equals(copy)
+        recur.equals(restored)
+        recur.hashCode() == copy.hashCode()
+
+        and: 'another week start day still makes a difference'
+        !recur.equals(new Recur.Builder<LocalDate>(recur).weekStartDay(new WeekDay('SU')).build())
+    }
+
     @Unroll
     def 'verify yearly recurrence with UTC start date in system timezone: #systemTimezone'() {
         setup: 'override platform default timezone'
