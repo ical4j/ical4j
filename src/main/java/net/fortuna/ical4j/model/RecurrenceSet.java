@@ -1,5 +1,6 @@
 package net.fortuna.ical4j.model;
 
+import net.fortuna.ical4j.util.Configurator;
 import org.jspecify.annotations.Nullable;
 
 import java.time.DateTimeException;
@@ -70,6 +71,9 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
 
         private @Nullable Period<? extends Temporal> period;
 
+        private int maxPeriods = Configurator.getIntProperty(RecurrenceSupport.KEY_MAX_PERIODS)
+                .orElse(RecurrenceSupport.DEFAULT_MAX_PERIODS);
+
         public Builder<T> start(@Nullable T start) {
             this.start = start;
             return this;
@@ -122,6 +126,23 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
             return this;
         }
 
+        /**
+         * Limits the dates generated from the recurrence rules, and separately from the exception rules, to the
+         * specified number. The default is set by {@link RecurrenceSupport#KEY_MAX_PERIODS}.
+         * @param maxPeriods the most dates generated, or a value less than 1 for no limit
+         * @return this builder
+         */
+        public Builder<T> maxPeriods(int maxPeriods) {
+            this.maxPeriods = maxPeriods;
+            return this;
+        }
+
+        /**
+         * Builds the recurrence set.
+         * @return the occurrences overlapping the period
+         * @throws IllegalArgumentException if the recurrence or exception rules generate more dates than the limit
+         * set by {@link #maxPeriods(int)}
+         */
         public RecurrenceSet<T> build() {
             final T startDate = Objects.requireNonNull(start, "start");
             final Period<? extends Temporal> bounds = Objects.requireNonNull(period, "period");
@@ -158,9 +179,8 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
 
             // add recurrence rules..
             if (!recurrenceRules.isEmpty()) {
-                recurrenceSet.addAll(recurrenceRules.stream().map(rrule ->
-                                rrule.getDates(startDate, startMinusDuration, bounds.getEnd()))
-                        .flatMap(List<T>::stream).map(date -> new Period<>(date, effectiveDuration))
+                recurrenceSet.addAll(ruleDates(recurrenceRules, startDate, startMinusDuration, bounds, "recurrence")
+                        .stream().map(date -> new Period<>(date, effectiveDuration))
                         .filter(p -> withinBounds(bounds, p))
                         .collect(Collectors.toList()));
             } else {
@@ -186,15 +206,36 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
             }
 
             // subtract exception rules, matching occurrence starts as for exception dates..
-            List<T> exceptionRuleDates = exceptionRules.stream().map(rrule ->
-                            rrule.getDates(startDate, startMinusDuration, bounds.getEnd()))
-                    .flatMap(List<T>::stream).collect(Collectors.toList());
+            List<T> exceptionRuleDates = ruleDates(exceptionRules, startDate, startMinusDuration, bounds,
+                    "exception");
             if (!exceptionRuleDates.isEmpty()) {
                 ExceptionIndex exceptions = new ExceptionIndex(exceptionRuleDates);
                 recurrenceSet.removeIf(r -> exceptions.contains(r.getStart()));
             }
 
             return recurrenceSet;
+        }
+
+        /**
+         * Returns the dates of the specified rules from the search start to the period end, generating at most
+         * {@link #maxPeriods} in total. The search start can lie long before the period (see
+         * {@link #searchStart(Temporal, Temporal, TemporalAmount)}), and every date from there overlaps the period,
+         * so the set itself is large rather than the search wasteful; the limit applies as the dates are generated,
+         * before they are held (GHSA-948p-w3h8-6prc).
+         */
+        private List<T> ruleDates(List<Recur<T>> rules, T startDate, Temporal searchStart,
+                                  Period<? extends Temporal> bounds, String kind) {
+            final List<T> dates = new ArrayList<>();
+            for (Recur<T> rule : rules) {
+                final int maxCount = maxPeriods > 0 ? maxPeriods - dates.size() + 1 : -1;
+                dates.addAll(rule.getDates(startDate, searchStart, bounds.getEnd(), maxCount));
+                if (maxPeriods > 0 && dates.size() > maxPeriods) {
+                    throw new IllegalArgumentException(String.format(
+                            "The %s rules generate more than %d dates from %s to %s (%s)", kind, maxPeriods,
+                            searchStart, bounds.getEnd(), RecurrenceSupport.KEY_MAX_PERIODS));
+                }
+            }
+            return dates;
         }
 
         private static Temporal searchStart(Temporal seed, Temporal from, TemporalAmount duration) {

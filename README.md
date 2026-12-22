@@ -195,6 +195,10 @@ You may also find the [Java Legacy Date-Time Code] web page useful.
     # IllegalArgumentException. A value less than 1 removes the limit.
     net.fortuna.ical4j.recur.maxoccurrences=10000
 
+    # Most dates calculateRecurrenceSet() generates from the recurrence rules (and, separately, the exception rules) of
+    # one component; more throws IllegalArgumentException. A value less than 1 removes the limit.
+    net.fortuna.ical4j.recur.maxperiods=100000
+
     # Size in bytes from which decoded inline ATTACH data is held in a memory-mapped temporary file (deleted once
     # mapped) instead of on the heap. A negative value keeps all inline data on the heap.
     net.fortuna.ical4j.attach.mapped.threshold=1048576
