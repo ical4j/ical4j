@@ -1239,7 +1239,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 Objects.equals(hourList, recur.hourList) && Objects.equals(dayList, recur.dayList) &&
                 Objects.equals(monthDayList, recur.monthDayList) && Objects.equals(yearDayList, recur.yearDayList) &&
                 Objects.equals(weekNoList, recur.weekNoList) && Objects.equals(monthList, recur.monthList) &&
-                Objects.equals(setPosList, recur.setPosList) && weekStartDay == recur.weekStartDay;
+                Objects.equals(setPosList, recur.setPosList) && Objects.equals(weekStartDay, recur.weekStartDay);
     }
 
     @Override
