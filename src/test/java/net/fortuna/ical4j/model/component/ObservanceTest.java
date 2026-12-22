@@ -46,6 +46,7 @@ import java.time.temporal.Temporal;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import static net.fortuna.ical4j.model.component.Observance.MAX_RECURRENCE_EXPANSION;
 import static net.fortuna.ical4j.model.component.Observance.MAX_RECURRENCE_ONSETS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -128,6 +129,79 @@ public class ObservanceTest {
         OffsetDateTime onset = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> crafted.getLatestOnset(Instant.parse("2000-01-01T00:00:00Z")));
         assertEquals(OffsetDateTime.parse("1970-01-01T00:00+00:00"), onset);
+    }
+
+    /**
+     * A real observance written from 1601 is expanded in full, and a repeated lookup served from the onset cache
+     * returns the same onset, at TZOFFSETFROM.
+     */
+    @Test
+    public void getRecurrenceOnsetsExpandsRealObservance() {
+        OffsetDateTime seed = OffsetDateTime.parse("1601-01-01T03:00+02:00");
+        assertEquals(435, observance.getRecurrenceOnsets(seed, OffsetDateTime.parse("2036-01-01T00:00+02:00"))
+                .size());
+
+        Instant date = Instant.parse("2020-06-01T00:00:00Z");
+        OffsetDateTime onset = observance.getLatestOnset(date);
+        assertEquals(OffsetDateTime.parse("2019-10-27T03:00+02:00"), onset);
+        assertEquals(onset, observance.getLatestOnset(date));
+        assertEquals(onset.getOffset(), observance.getLatestOnset(date).getOffset());
+    }
+
+    /**
+     * GHSA-c99g-vrrf-q66c: a sparse sub-daily rule yields one candidate in hundreds of periods, so the onset cap
+     * alone left each line walking close to a million periods. Such a rule is now rejected from its estimated
+     * periods before it is expanded, however many times it is repeated.
+     */
+    @Test
+    public void getLatestOnsetSkipsSparseSubDailyRules() {
+        Standard crafted = new Standard();
+        crafted.add(new DtStart<>("19700101T000000"));
+        crafted.add(new TzOffsetFrom("+0000"));
+        crafted.add(new TzOffsetTo("+0100"));
+        for (int i = 0; i < 50; i++) {
+            crafted.add(new RRule<>("FREQ=SECONDLY;INTERVAL=4;BYMINUTE=0;BYSECOND=" + i));
+        }
+
+        OffsetDateTime onset = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> crafted.getLatestOnset(Instant.parse("2000-01-01T00:00:00Z")));
+        assertEquals(OffsetDateTime.parse("1970-01-01T00:00+00:00"), onset);
+    }
+
+    /**
+     * GHSA-c99g-vrrf-q66c: the expansion budget is shared by all the RRULEs of an observance, not applied to each
+     * line separately.
+     */
+    @Test
+    public void getRecurrenceOnsetsSharesExpansionBudgetAcrossRules() {
+        OffsetDateTime seed = OffsetDateTime.parse("2000-01-01T00:00Z");
+        OffsetDateTime limit = OffsetDateTime.parse("2200-01-01T00:00Z");
+        Standard crafted = new Standard();
+        crafted.add(new DtStart<>("20000101T000000"));
+        crafted.add(new TzOffsetFrom("+0000"));
+        crafted.add(new TzOffsetTo("+0100"));
+        for (int i = 0; i < 10; i++) {
+            // 2,402 estimated monthly periods each, though COUNT=1 yields a single onset
+            crafted.add(new RRule<>("FREQ=MONTHLY;COUNT=1;BYMONTHDAY=" + (i + 1)));
+        }
+        assertEquals(MAX_RECURRENCE_EXPANSION / 2_402, crafted.getRecurrenceOnsets(seed, limit).size());
+    }
+
+    /**
+     * GHSA-c99g-vrrf-q66c: the onset cap is shared by all the RRULEs of an observance.
+     */
+    @Test
+    public void getRecurrenceOnsetsSharesOnsetCapAcrossRules() {
+        OffsetDateTime seed = OffsetDateTime.parse("2000-01-01T00:00Z");
+        OffsetDateTime limit = OffsetDateTime.parse("2050-01-01T00:00Z");
+        Standard crafted = new Standard();
+        crafted.add(new DtStart<>("20000101T000000"));
+        crafted.add(new TzOffsetFrom("+0000"));
+        crafted.add(new TzOffsetTo("+0100"));
+        for (int i = 0; i < 4; i++) {
+            crafted.add(new RRule<>("FREQ=MONTHLY;BYMONTHDAY=" + (i + 1)));
+        }
+        assertEquals(MAX_RECURRENCE_ONSETS, crafted.getRecurrenceOnsets(seed, limit).size());
     }
 
     private static String range(int from, int to) {

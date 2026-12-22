@@ -236,6 +236,17 @@ public class TimeZoneRegistryImpl implements TimeZoneRegistry {
             return;
         }
 
+        // a new TZID beyond the registry limit gets no zone rules (see allocateGlobalId), so don't pay for building
+        // them. The limit is checked again when the zone id is allocated below..
+        synchronized (zoneIds) {
+            if (findGlobalId(timezone.getID()) == null && zoneIds.size() >= maxZoneIds) {
+                LoggerFactory.getLogger(TimeZoneRegistryImpl.class).warn(
+                        "Registry limit of {} zone ids ({}) reached; VTIMEZONE [{}] retained without zone rules",
+                        maxZoneIds, KEY_MAX_ZONE_IDS, timezone.getID());
+                return;
+            }
+        }
+
         // use latest timezone definition to build zone rules..
         ZoneRules newZoneRules;
         try {

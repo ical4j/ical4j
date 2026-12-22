@@ -581,4 +581,56 @@ END:VCALENDAR"""
         '19960331T020000' | 'FREQ=YEARLY;BYMONTH=6;BYDAY=0SU'
         '20250101T020000' | 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;BYDAY=SU'
     }
+
+    @Timeout(10)
+    def 'GHSA-c99g-vrrf-q66c: sparse observance RRULEs do not dominate parsing'() {
+        given: 'a VTIMEZONE whose observances repeat a sparse sub-daily RRULE'
+        def rrules = 'RRULE:FREQ=SECONDLY;INTERVAL=4;BYMINUTE=0;BYSECOND=0\r\n' * 50
+        def ics = """BEGIN:VCALENDAR\r
+VERSION:2.0\r
+PRODID:-//test//EN\r
+BEGIN:VTIMEZONE\r
+TZID:Sparse\r
+BEGIN:STANDARD\r
+DTSTART:19700101T000000\r
+TZOFFSETFROM:+0100\r
+TZOFFSETTO:+0000\r
+${rrules}END:STANDARD\r
+BEGIN:STANDARD\r
+DTSTART:19700101T000000\r
+TZOFFSETFROM:+0000\r
+TZOFFSETTO:+0100\r
+${rrules}END:STANDARD\r
+END:VTIMEZONE\r
+END:VCALENDAR\r
+"""
+
+        when: 'the calendar is parsed, which registers the timezone and builds its rules'
+        def calendar = new CalendarBuilder().build(new StringReader(ics))
+
+        then: 'the rules are built from the initial onsets'
+        def rules = new ZoneRulesBuilder().vTimeZone(calendar.getComponent('VTIMEZONE').get()).build()
+        rules.transitions.size() <= 2
+    }
+
+    @Timeout(30)
+    def 'GHSA-c99g-vrrf-q66c: historical transitions are capped for a VTIMEZONE with many observances'() {
+        given: 'a VTIMEZONE with many monthly observances'
+        def observances = (0..<30).collect { i ->
+            def (from, to) = i % 2 == 0 ? ['+0100', '+0000'] : ['+0000', '+0100']
+            "BEGIN:STANDARD\r\nDTSTART:19500101T000000\r\nTZOFFSETFROM:${from}\r\nTZOFFSETTO:${to}\r\n" +
+                    "RRULE:FREQ=MONTHLY;BYMONTHDAY=${i + 1}\r\nEND:STANDARD\r\n"
+        }.join()
+        def calendar = new CalendarBuilder().build(new StringReader(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Many\r\n" +
+                        "${observances}END:VTIMEZONE\r\nEND:VCALENDAR\r\n"))
+
+        when: 'zone rules are built'
+        def rules = new ZoneRulesBuilder().vTimeZone(calendar.getComponent('VTIMEZONE').get()).build()
+
+        then: 'the transitions stop at the limit rather than covering all 30 observances'
+        !rules.transitions.isEmpty()
+        rules.transitions.size() <= ZoneRulesBuilder.MAX_TRANSITION_ONSETS +
+                net.fortuna.ical4j.model.component.Observance.MAX_RECURRENCE_ONSETS
+    }
 }
