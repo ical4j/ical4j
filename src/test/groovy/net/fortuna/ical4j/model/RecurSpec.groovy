@@ -627,6 +627,20 @@ class RecurSpec extends Specification {
                  'FREQ=SECONDLY;INTERVAL=86400;BYHOUR=10;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO']
     }
 
+    @Timeout(30)
+    def 'test sub-daily rule first matching after the scan budget is found with a raised maxincrementcount'() {
+        given: 'a rule whose interval first meets 7:00 on a leap day Monday in 2236'
+        System.setProperty(Recur.KEY_MAX_INCREMENT_COUNT, String.valueOf(10_000_000))
+        def recur = new Recur<LocalDateTime>('FREQ=HOURLY;INTERVAL=11;BYHOUR=7;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO')
+        def seed = LocalDateTime.of(2026, 1, 1, 9, 0)
+
+        expect: 'the increment count, not the scan budget, ends the search'
+        recur.getNextDate(seed, seed) == LocalDateTime.of(2236, 2, 29, 7, 0)
+
+        cleanup:
+        System.clearProperty(Recur.KEY_MAX_INCREMENT_COUNT)
+    }
+
     def 'test BYDAY with MINUTELY precision'() {
         given: 'a recurrence rule'
         Recur<LocalDateTime> recur = new Recur.Builder<LocalDateTime>().frequency(Frequency.DAILY).interval(1)

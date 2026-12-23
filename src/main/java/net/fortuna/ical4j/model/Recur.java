@@ -970,12 +970,15 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         Temporal limited = candidate;
-        // a limit that no hour meets (such as BYDAY with a day twice a year) is left to the increment count
+        // once the budget is spent, later calls step one increment and the increment count ends the search
+        final boolean fullScan = budget.get() >= SKIP_BUDGET;
+        boolean dayFound = false;
         for (int i = 0; budget.getAndDecrement() > 0; i++) {
             if (!isLimitedDay(limited)) {
                 // set the time last: a day that starts after a DST gap must not move the start of the next day
                 limited = withEarlierOffsetAtOverlap(limited.plus(1, ChronoUnit.DAYS).with(ChronoField.NANO_OF_DAY, 0));
             } else if (!isLimitedHour(limited)) {
+                dayFound = true;
                 // add the rest of the hour: setting its start would repeat an hour that a 30 minute DST overlap splits
                 limited = limited.plus(
                         3_600_000_000_000L - limited.getLong(ChronoField.NANO_OF_DAY) % 3_600_000_000_000L, ChronoUnit.NANOS);
@@ -991,8 +994,8 @@ public class Recur<T extends Temporal> implements Serializable {
                 return next;
             }
         }
-        // over a century scanned without a date: the rule (such as BYMONTH=2;BYMONTHDAY=31) has no more
-        return -1;
+        // over a century scanned without a matching day: the rule (such as BYMONTH=2;BYMONTHDAY=31) has no more
+        return fullScan && !dayFound ? -1 : multiplier;
     }
 
     @SuppressWarnings("unchecked")
