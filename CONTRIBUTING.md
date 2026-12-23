@@ -99,7 +99,7 @@ Pull requests that don't meet these may be closed.
 ## Licence
 
 By contributing, you agree that your contributions are licensed under the project's
-[BSD-3-Clause licence](LICENSE).
+[BSD-3-Clause licence](LICENSE.txt).
 
 ## Code of conduct
 
