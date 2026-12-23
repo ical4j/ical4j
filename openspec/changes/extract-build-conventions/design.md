@@ -58,7 +58,7 @@ mavenPublishing {
     pom {
         url = 'http://ical4j.github.io'       // identical across all nine
         scm { url = "https://github.com/ical4j/${rootProject.name}" }  // overridable, see below
-        licenses { … }   // identical across all nine, apart from the URL (open question)
+        licenses { … }   // one URL for all nine: ical4j/ical4j/master/LICENSE.txt
         developers { … } // identical across all nine
     }
 }
@@ -76,7 +76,7 @@ Genuinely varying, and therefore parameterised via an extension or `gradle.prope
 
 Two known exceptions to the derivation, both to be reconciled during adoption rather than encoded as special cases:
 - **Branch entries.** `ical4j` keeps `branchPrefix` entries for its 1.x and 2.x maintenance branches, `ical4j-vcard` has `branchPrefix`/`branchVersionCreator` entries for its 1.x maintenance branch, and `ical4j-command` uses `branchVersionCreator = ['main': 'simple']`.
-- **Licence URLs.** Repos still disagree. `standardise-build-publishing` D4 deliberately preserved the inconsistency so its POM diffs stayed clean, so this change is where one value wins (see Open Questions).
+- **Licence URLs.** Repos still disagree. `standardise-build-publishing` D4 deliberately preserved the inconsistency so its POM diffs stayed clean, so this change is where one value wins. D8 settles it.
 
 ### D3. Version catalog published as a TOML artifact
 
@@ -146,6 +146,19 @@ The rest of the rollout:
 
 Today the matrix is JDK 17 for builds everywhere and 17 + 21 in `test.yml` and core's release check, plus GraalVM 25 for `ical4j-command`'s native-image job.
 
+### D8. One licence URL: `ical4j/ical4j/master/LICENSE.txt`
+
+Repos use three licence URLs today, and two are broken:
+- `ical4j/ical4j/master/LICENSE.txt` (`ical4j`) resolves.
+- `ical4j/ical4j/master/LICENSE` (`ical4j-vcard`, `-serializer`, `-template`, `-connector`, `-command`, `-integration`) returns 404, because that file is named `LICENSE.txt`.
+- Per-repo `LICENSE.txt` resolves for `ical4j-extensions` but returns 404 for `ical4j-zoneinfo-outlook`, whose file is `LICENSE`.
+
+`publishing-conventions` uses `https://raw.githubusercontent.com/ical4j/ical4j/master/LICENSE.txt` for every repo. It is the one URL that already works, and every published core POM (3.x and 4.x) and core's OSGi `Bundle-License` header link to it.
+
+**Rejected: renaming core's file to `LICENSE`.** That would repair the links in satellite releases already published with `ical4j/master/LICENSE`. But it would break the link in every published core release, because POMs on Central can't be changed and raw GitHub URLs don't follow renames. Core has far more releases than the satellites.
+
+Adopting the convention changes the licence URL in all eight satellite POMs (`ical4j-extensions` currently links to its own copy). That is an intended POM difference, to be recorded in each repo's adoption task rather than eliminated. Satellite releases already published with a dead link stay dead.
+
 ## Risks / Trade-offs
 
 | Risk | Mitigation |
@@ -160,12 +173,6 @@ Today the matrix is JDK 17 for builds everywhere and 17 + 21 in `test.yml` and c
 
 ## Open Questions
 
-- Which licence URL wins? Repos use three values today, and two of them are broken:
-  - `ical4j/ical4j/master/LICENSE.txt` (`ical4j`) resolves.
-  - `ical4j/ical4j/master/LICENSE` (`ical4j-vcard`, `-serializer`, `-template`, `-connector`, `-command`, `-integration`) returns 404, because that file is named `LICENSE.txt`.
-  - Per-repo `LICENSE.txt` resolves for `ical4j-extensions` but returns 404 for `ical4j-zoneinfo-outlook`, whose file is `LICENSE`.
-
-  This needs one answer before `publishing-conventions` can be written. Six published POMs currently carry a dead licence link.
 - Do the maintenance-branch `branchPrefix`/`branchVersionCreator` entries (`ical4j` 1.x/2.x, `ical4j-vcard` 1.x, `ical4j-command` `main`) belong in the shared `release-conventions`, or stay local to those repos?
 - Target Gradle wrapper version: 9.2.1 (highest in use, two repos) or 8.5 (six repos)? This determines how much convergence risk lands on the six repos on 8.5.
 - Should `ical4j-connector`, `ical4j-integration` and `ical4j-command`, which are already multi-module, apply conventions in their `configure(subprojects)` blocks, or per module? This affects how the plugins handle root projects that publish nothing. If #1039 merges, `ical4j` joins this group.

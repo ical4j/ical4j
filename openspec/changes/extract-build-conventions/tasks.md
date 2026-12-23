@@ -1,7 +1,7 @@
 ## 0. Preconditions
 
 - [x] 0.1 `standardise-build-publishing` complete: all nine repos on `com.vanniktech.maven.publish` targeting the Central Portal. **DONE 2026-09-25 (archived as `2026-09-25-standardise-build-publishing`).**
-- [ ] 0.2 Resolve design.md open questions: licence URL (two of the three values in use are 404s), target Gradle wrapper version, maintenance-branch axion config (`ical4j`, `ical4j-vcard`, `ical4j-command`), multi-module application point
+- [ ] 0.2 Resolve design.md open questions (licence URL settled 2026-12-24 as `ical4j/ical4j/master/LICENSE.txt`, design.md D8): target Gradle wrapper version, maintenance-branch axion config (`ical4j`, `ical4j-vcard`, `ical4j-command`), multi-module application point
 - [x] 0.3 Record the converged publishing configuration produced by `standardise-build-publishing` task 4.5. It is the source text for `ical4j.publishing-conventions`. **DONE: recorded in `archive/2026-09-25-standardise-build-publishing/design.md`, "Resulting uniform configuration". Its licence-URL line is stale: `ical4j` has since moved to `ical4j/master/LICENSE.txt` (see design.md Open Questions).**
 
 ## 1. Phase 1 — Create `ical4j-build-logic`
