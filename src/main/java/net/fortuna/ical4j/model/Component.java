@@ -247,9 +247,10 @@ public abstract class Component extends Content implements Serializable,
      * @throws ValidationException where any of the component properties is not in a valid state
      */
     protected ValidationResult validateProperties() throws ValidationException {
+        // accumulate into one result: merging copies every entry so far, once per property (GHSA-v4cq-x686-r8x9)..
         var result = new ValidationResult();
         for (final var property : getProperties()) {
-            result = result.merge(property.validate());
+            result.getEntries().addAll(property.validate().getEntries());
         }
         return result;
     }
