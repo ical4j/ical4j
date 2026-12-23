@@ -191,6 +191,10 @@ You may also find the [Java Legacy Date-Time Code] web page useful.
 
     net.fortuna.ical4j.recur.maxincrementcount=1000
 
+    # Most candidates the BY* parts of a recurrence rule may expand one recurrence period to; a rule that would
+    # exceed it throws IllegalArgumentException. A value less than 1 removes the limit.
+    net.fortuna.ical4j.recur.maxcandidates=100000
+
     # Most occurrences getOccurrences() returns, each a full copy of the component; more throws
     # IllegalArgumentException. A value less than 1 removes the limit.
     net.fortuna.ical4j.recur.maxoccurrences=10000
