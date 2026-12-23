@@ -337,7 +337,9 @@ public abstract class Component extends Content implements Serializable,
 
         // add recurrence dates..
         List<T> recurrenceDates = new ArrayList<>();
-        Set<Period<T>> recurrencePeriods = new HashSet<>();
+        // a sorted set: Period hash codes collide readily (floating dates hash linearly) and HashMap
+        // cannot order Period keys in a collision bin, so a hash set grows quadratically..
+        Set<Period<T>> recurrencePeriods = new TreeSet<>();
         for (var p : getProperties(RDATE)) {
             Optional<Value> value = p.getParameter(Parameter.VALUE);
             if (value.equals(Optional.of(Value.PERIOD))) {

@@ -150,8 +150,9 @@ public class ComponentGroup<C extends Component> implements ComponentContainer<C
      * @see Component#calculateRecurrenceSet(Period)
      */
     public <T extends Temporal> List<Period<T>> calculateRecurrenceSet(final Period<? extends Temporal> period) {
-        // Use set to exclude duplicates..
-        Set<Period<T>> periods = new HashSet<>();
+        // Use set to exclude duplicates (sorted, as Period hash codes collide readily, see
+        // Component#calculateRecurrenceSet)..
+        Set<Period<T>> periods = new TreeSet<>();
         List<Component> overrides = new ArrayList<>();
 
         // select by UID alone: the group predicate may exclude recurrence instances, but they are
