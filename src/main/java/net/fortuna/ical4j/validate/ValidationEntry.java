@@ -101,11 +101,12 @@ public class ValidationEntry implements Comparable<ValidationEntry> {
         return Objects.hash(message, severity, context);
     }
 
+    private static final Comparator<ValidationEntry> ORDER = Comparator.comparing(ValidationEntry::getContext)
+            .thenComparing(ValidationEntry::getSeverity)
+            .thenComparing(ValidationEntry::getMessage);
+
     @Override
     public int compareTo(ValidationEntry o) {
-        return Comparator.comparing(ValidationEntry::getContext)
-                .thenComparing(ValidationEntry::getSeverity)
-                .thenComparing(ValidationEntry::getMessage)
-                .compare(this, o);
+        return ORDER.compare(this, o);
     }
 }

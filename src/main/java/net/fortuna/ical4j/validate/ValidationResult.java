@@ -62,6 +62,14 @@ public final class ValidationResult {
         return entries.stream().anyMatch(e -> e.getSeverity() == ValidationEntry.Severity.ERROR);
     }
 
+    /**
+     * Returns a result with the entries of this result and the specified result, leaving both unchanged. Each call
+     * copies the entries, so to combine many results add their entries to one result's {@link #getEntries()}
+     * instead (GHSA-v4cq-x686-r8x9).
+     *
+     * @param result the result to merge with this one
+     * @return a result with the entries of both, or this result if the specified result has no entries
+     */
     public ValidationResult merge(ValidationResult result) {
         if (!result.getEntries().isEmpty()) {
             Set<ValidationEntry> merged = new TreeSet<>(entries);
