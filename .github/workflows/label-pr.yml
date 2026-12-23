@@ -1,15 +1,16 @@
-name: Label pull request
+name: Label merged pull requests
 
-# Labels a pull request from its conventional title prefix, so the generated release notes
-# (.github/release.yml) put it in the right category. Labels are only ever added.
+# Labels each pull request merged into develop from its conventional title prefix, so the generated
+# release notes (.github/release.yml) put it in the right category. Labels are only ever added.
 #
-# pull_request_target lets this label pull requests from forks. It is safe here because the job
-# checks out no code and runs nothing from the pull request: the title is read from an
-# environment variable and only used to choose a label.
+# This runs on push to develop, in the repository's own trusted context, rather than on
+# pull_request_target: GitHub restricts that trigger on public repositories, and a fork's
+# pull_request run has no token that can label. The title is read from the API into a shell
+# variable and only used to choose a label.
 
 on:
-  pull_request_target:
-    types: [ opened, edited, reopened ]
+  push:
+    branches: [ develop ]
 
 permissions: {}
 
@@ -17,22 +18,27 @@ jobs:
   label:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: write
     steps:
-      - name: Add label for title prefix
+      - name: Add labels for title prefixes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          TITLE: ${{ github.event.pull_request.title }}
         run: |
-          prefix=$(printf '%s' "$TITLE" | sed -nE 's/^([A-Za-z]+)(\([^)]*\))?!?:.*/\1/p' | tr '[:upper:]' '[:lower:]')
-          case "$prefix" in
-            fix) label=bug ;;
-            feat) label=enhancement ;;
-            deps) label=dependencies ;;
-            security) label=security ;;
-            build|ci|docs|test|refactor|perf|chore) label=task ;;
-            *) echo "No conventional prefix in title; not labelling"; exit 0 ;;
-          esac
-          gh pr edit "$NUMBER" --add-label "$label"
+          # every commit in the push: a merge queue push can carry several merged pull requests
+          for sha in $(jq -r '.commits[].id' "$GITHUB_EVENT_PATH"); do
+            gh api "repos/$GH_REPO/commits/$sha/pulls" \
+              --jq '.[] | select(.merged_at != null and .base.ref == "develop") | [.number, .title] | @tsv'
+          done | sort -u | while IFS=$'\t' read -r number title; do
+            prefix=$(printf '%s' "$title" | sed -nE 's/^([A-Za-z]+)(\([^)]*\))?!?:.*/\1/p' | tr '[:upper:]' '[:lower:]')
+            case "$prefix" in
+              fix) label=bug ;;
+              feat) label=enhancement ;;
+              deps) label=dependencies ;;
+              security) label=security ;;
+              build|ci|docs|test|refactor|perf|chore) label=task ;;
+              *) echo "#$number: no conventional prefix; not labelling"; continue ;;
+            esac
+            gh pr edit "$number" --add-label "$label" && echo "#$number: $label"
+          done

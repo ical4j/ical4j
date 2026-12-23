@@ -24,10 +24,10 @@
   - writes a Highlights section followed by the generated notes
 - [x] 2.2 Add a Security category for the `security` label to `.github/release.yml`.
 - [x] 2.3 Add `.github/workflows/label-pr.yml`:
-  - Runs on `pull_request_target` for `opened`, `edited` and `reopened`, with `pull-requests: write`.
-  - No checkout; the title is passed through an environment variable.
+  - Runs on push to `develop`, labelling the merged PRs of every commit in the push, with `pull-requests: write`. The first version used `pull_request_target`, which GitHub blocks on public repositories by default; see design D4.
+  - No checkout; the title is never interpolated into the script.
   - Maps conventional prefixes to labels, adding labels only.
-- [ ] 2.4 Create the `security` label in the repository.
+- [x] 2.4 Create the `security` label in the repository.
 - [x] 2.5 Run the script locally against `ical4j-4.4.0..ical4j-4.5.0` and check the output.
 
 ## 3. API baseline
@@ -54,7 +54,7 @@
 
 - [x] 5.1 Lint the workflows. Parse the YAML, and run `actionlint` if available. The YAML parses and `openspec validate --strict` passes; `actionlint` was not run.
 - [x] 5.2 Run `make check` without a `.env` file.
-- [ ] 5.3 After merge: on the 4.5.1 release, confirm each step:
+- [x] 5.3 After merge: on the 4.5.1 release, confirm each step. Done: run 50552267998 passed every job, the draft had 15 Highlights, and the labeller labelled #1026 `task` on merge:
   - `verify`, `test` and `publish` pass
   - the draft release is created after the publish, with Highlights
   - then archive this change

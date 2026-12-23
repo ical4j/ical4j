@@ -308,9 +308,10 @@ public class Calendar implements Prototype<Calendar>, Serializable, PropertyCont
      * @throws ValidationException where any of the calendar properties is not in a valid state
      */
     private ValidationResult validateProperties() throws ValidationException {
+        // accumulate into one result: merging copies every entry so far, once per property (GHSA-v4cq-x686-r8x9)..
         var result = new ValidationResult();
         for (final Property property : getProperties()) {
-            result = result.merge(property.validate());
+            result.getEntries().addAll(property.validate().getEntries());
         }
         return result;
     }
@@ -324,11 +325,11 @@ public class Calendar implements Prototype<Calendar>, Serializable, PropertyCont
         Optional<Method> method = getProperty(Property.METHOD);
         if (method.isPresent()) {
             for (var c : getComponents()) {
-                result = result.merge(c.validate(method.get()));
+                result.getEntries().addAll(c.validate(method.get()).getEntries());
             }
         } else {
             for (var c : getComponents()) {
-                result = result.merge(c.validate());
+                result.getEntries().addAll(c.validate().getEntries());
             }
         }
         validateEventRecurrenceIds(result);

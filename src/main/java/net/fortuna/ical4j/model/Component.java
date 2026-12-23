@@ -247,9 +247,10 @@ public abstract class Component extends Content implements Serializable,
      * @throws ValidationException where any of the component properties is not in a valid state
      */
     protected ValidationResult validateProperties() throws ValidationException {
+        // accumulate into one result: merging copies every entry so far, once per property (GHSA-v4cq-x686-r8x9)..
         var result = new ValidationResult();
         for (final var property : getProperties()) {
-            result = result.merge(property.validate());
+            result.getEntries().addAll(property.validate().getEntries());
         }
         return result;
     }
@@ -336,7 +337,9 @@ public abstract class Component extends Content implements Serializable,
 
         // add recurrence dates..
         List<T> recurrenceDates = new ArrayList<>();
-        Set<Period<T>> recurrencePeriods = new HashSet<>();
+        // a sorted set: Period hash codes collide readily (floating dates hash linearly) and HashMap
+        // cannot order Period keys in a collision bin, so a hash set grows quadratically..
+        Set<Period<T>> recurrencePeriods = new TreeSet<>();
         for (var p : getProperties(RDATE)) {
             Optional<Value> value = p.getParameter(Parameter.VALUE);
             if (value.equals(Optional.of(Value.PERIOD))) {

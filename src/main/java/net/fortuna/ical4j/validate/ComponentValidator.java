@@ -171,17 +171,20 @@ public class ComponentValidator<T extends Component> extends AbstractValidator<T
             new ValidationRule<>(One, DTSTART, TZOFFSETFROM, TZOFFSETTO),
             new ValidationRule<>(OneOrLess, TZNAME));
 
+    // Each action keeps the VALARM_ITIP limits, with required properties checked by One instead of OneOrLess.
     public static final ComponentValidator<VAlarm> VALARM_AUDIO = new ComponentValidator<>(Component.VALARM,
             new ValidationRule<>(One, ACTION, TRIGGER),
             new ValidationRule<>(AllOrNone, DURATION, REPEAT),
-            new ValidationRule<>(OneOrLess, ATTACH));
+            new ValidationRule<>(OneOrLess, ATTACH, DESCRIPTION, DURATION, REPEAT, SUMMARY));
 
     public static final ComponentValidator<VAlarm> VALARM_DISPLAY = new ComponentValidator<>(Component.VALARM,
             new ValidationRule<>(One, ACTION, DESCRIPTION, TRIGGER),
+            new ValidationRule<>(OneOrLess, DURATION, REPEAT, SUMMARY),
             new ValidationRule<>(AllOrNone, DURATION, REPEAT));
 
     public static final ComponentValidator<VAlarm> VALARM_EMAIL = new ComponentValidator<>(Component.VALARM,
             new ValidationRule<>(One, ACTION, DESCRIPTION, TRIGGER, SUMMARY),
+            new ValidationRule<>(OneOrLess, DURATION, REPEAT),
             new ValidationRule<>(OneOrMore, ATTENDEE),
             new ValidationRule<>(AllOrNone, DURATION, REPEAT));
 
@@ -235,8 +238,8 @@ public class ComponentValidator<T extends Component> extends AbstractValidator<T
     /**
      * Validates VALARM sub-components of a calendar component:
      * <ul>
-     *   <li>When {@code alarmsAllowed} is true: validates each VALARM against the
-     *       {@link #VALARM_ITIP} rule set, appending any entries to {@code result}.</li>
+     *   <li>When {@code alarmsAllowed} is true: applies the rules for each alarm action,
+     *       falling back to {@link #VALARM_ITIP} for missing or unrecognized actions.</li>
      *   <li>When {@code alarmsAllowed} is false: produces a {@link ValidationEntry}
      *       for each VALARM present (matches the {@link #NO_ALARMS} rule).</li>
      * </ul>
@@ -252,10 +255,10 @@ public class ComponentValidator<T extends Component> extends AbstractValidator<T
                                       ValidationResult result) {
         if (alarmsAllowed) {
             List<? extends Component> alarms = target.getComponents(Component.VALARM);
-            result.getEntries().addAll(alarms.stream()
-                    .map(c -> VALARM_ITIP.validate((VAlarm) c))
-                    .flatMap(r -> r.getEntries().stream())
-                    .collect(Collectors.toList()));
+            // The action-specific ComponentValidator already checks the alarm properties.
+            for (var alarm : alarms) {
+                result.getEntries().addAll(alarm.validate(false).getEntries());
+            }
         } else {
             result.getEntries().addAll(new ComponentContainerRuleSet(NO_ALARMS)
                     .apply(((Component) target).getName(), target));

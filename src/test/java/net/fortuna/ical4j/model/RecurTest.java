@@ -458,7 +458,7 @@ public class RecurTest {
         builder.add(Arguments.of(everySecondMonth30th, seed4.getTemporal(), periodStart4.getTemporal(), null));
 
         // test hitting leap year appropriately
-        Recur<ZonedDateTime> every29th = new Recur<>("FREQ=YEARLY;BYMONTHDAY=29;INTERVAL=1");
+        Recur<ZonedDateTime> every29th = new Recur<>("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;INTERVAL=1");
         builder.add(Arguments.of(every29th, seed4.getTemporal(), periodStart4.getTemporal(), periodEnd5.getTemporal()));
 
         // test correct hit on first incrementation

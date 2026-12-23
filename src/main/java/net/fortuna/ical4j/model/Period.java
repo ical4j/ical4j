@@ -41,6 +41,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
@@ -539,6 +540,13 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
 				return Interval.of(((OffsetDateTime) start).toInstant(),
 						((OffsetDateTime) end).toInstant());
 			}
+        } else if (start instanceof ZonedDateTime) {
+            // a zoned date-time lies at its own instant, whatever the supplied zone (#688)
+            if (duration != null) {
+                return Interval.of(((ZonedDateTime) start).toInstant(), duration.toDuration());
+            } else {
+                return Interval.of(((ZonedDateTime) start).toInstant(), zonedPeriodEndInstant(zoneId));
+            }
         } else {
             // calculate zone offset based on current applicable rules
             var zoneOffset = zoneId.getRules().getOffset(Instant.now());
@@ -549,6 +557,24 @@ public class Period<T extends Temporal> implements Comparable<Period<T>>, Serial
                         LocalDateTime.from(end).toInstant(zoneOffset));
             }
         }
+    }
+
+    /**
+     * Resolves the end of a period with a zoned start to an instant. The start and end of a period may
+     * differ in type (for example, when overlapping periods of a zoned and a floating or UTC event are
+     * combined), so a zoned, UTC or offset end lies at its own instant, and a floating end is resolved
+     * in the supplied zone as for a floating period.
+     */
+    private Instant zonedPeriodEndInstant(ZoneId zoneId) {
+        if (end instanceof ZonedDateTime) {
+            return ((ZonedDateTime) end).toInstant();
+        } else if (end instanceof Instant) {
+            return (Instant) end;
+        } else if (end instanceof OffsetDateTime) {
+            return ((OffsetDateTime) end).toInstant();
+        }
+        // calculate zone offset based on current applicable rules
+        return LocalDateTime.from(end).toInstant(zoneId.getRules().getOffset(Instant.now()));
     }
 
     /**

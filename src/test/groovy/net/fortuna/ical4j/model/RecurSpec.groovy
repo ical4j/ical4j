@@ -268,9 +268,40 @@ class RecurSpec extends Specification {
         recur.getDates(startDate, endDate) == expectedDates
 
         where:
-        rule       | start      | end        || expected
-        '2,-1'     | '20110101' | '20121231' || ['20110102', '20110131', '20120102', '20120131']
-        '2,-1'     | '20110201' | '20121231' || ['20110202', '20110228', '20120202', '20120229']
+        rule          | start      | end        || expected
+        '2,-1'        | '20111101' | '20120301' || ['20111102', '20111130', '20111202', '20111231', '20120102', '20120131', '20120202', '20120229']
+        '31'          | '20120201' | '20120901' || ['20120331', '20120531', '20120731', '20120831']
+        '13;BYDAY=FR' | '20260101' | '20261231' || ['20260213', '20260313', '20261113']
+    }
+
+    @Unroll
+    def 'verify BYDAY offsets that limit BYMONTHDAY or BYYEARDAY: #rule'() {
+        setup: 'parse recurrence rule'
+        def recur = new Recur(rule)
+        def startDate = TemporalAdapter.parse('20260101').temporal
+        def endDate = TemporalAdapter.parse(end).temporal
+        def expectedDates = []
+        expected.each {
+            expectedDates << TemporalAdapter.parse(it).temporal
+        }
+
+        expect:
+        recur.getDates(startDate, endDate) == expectedDates
+
+        where:
+        rule                                                      | end        || expected
+        'FREQ=MONTHLY;BYDAY=2TU;BYMONTHDAY=8,9,10,11,12,13,14'    | '20260430' || ['20260113', '20260210', '20260310', '20260414']
+        'FREQ=MONTHLY;BYDAY=2FR;BYMONTHDAY=13'                    | '20261231' || ['20260213', '20260313', '20261113']
+        'FREQ=MONTHLY;BYDAY=-1FR;BYMONTHDAY=25,26,27'             | '20260701' || ['20260227', '20260327', '20260626']
+        // the offset counts the days of the month, not the days that BYMONTHDAY leaves
+        'FREQ=MONTHLY;BYDAY=2FR;BYMONTHDAY=1,2,9,16'              | '20261231' || ['20260109', '20261009']
+        'FREQ=MONTHLY;BYDAY=2FR,SU;BYMONTHDAY=1,13'               | '20260401' || ['20260201', '20260213', '20260301', '20260313']
+        // the offset is within the month if BYMONTH is present, otherwise within the year
+        'FREQ=YEARLY;BYMONTH=2,3,11;BYDAY=2FR;BYMONTHDAY=13'      | '20261231' || ['20260213', '20260313', '20261113']
+        'FREQ=YEARLY;BYDAY=2FR;BYMONTHDAY=9,13'                   | '20261231' || ['20260109']
+        'FREQ=YEARLY;BYDAY=-1FR;BYMONTHDAY=25,30'                 | '20261231' || ['20261225']
+        'FREQ=YEARLY;BYMONTH=5;BYDAY=3MO;BYYEARDAY=135,138,139'   | '20261231' || ['20260518']
+        'FREQ=YEARLY;BYDAY=20MO;BYYEARDAY=135,138,139'            | '20261231' || ['20260518']
     }
 
     @Unroll
@@ -523,6 +554,7 @@ class RecurSpec extends Specification {
         'FREQ=MONTHLY;COUNT=100;INTERVAL=1'	                        | '20180329T025959'	| '20170729T030000'	| '20180329T025959'
         'FREQ=WEEKLY;UNTIL=20260714T063000;INTERVAL=1;BYDAY=FR,SA'	| '20250323T111500'	| '20250325T111500'	| '20250328T111500'
         'FREQ=WEEKLY;BYMONTH=8;BYDAY=MO;WKST=WE'	                | '20260101T090000'	| '20260701T090000'	| '20260803T090000'
+        'FREQ=YEARLY;BYMONTHDAY=29'	                                | '20200229T000000'	| '20200229T000000'	| '20200329T000000'
         'FREQ=HOURLY;INTERVAL=6;BYMONTH=6;BYDAY=SU'	                | '20000618T000000'	| '20000618T010000'	| '20000618T060000'
         'FREQ=MINUTELY;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'	    | '20000618T090000'	| '20000618T090000'	| '20000625T090000'
         'FREQ=SECONDLY;INTERVAL=60;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'	| '20000618T090000'	| '20000618T090000'	| '20000625T090000'
@@ -810,6 +842,27 @@ class RecurSpec extends Specification {
                 "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYHOUR=0;BYMINUTE=5",
                 "freq=YEARLY;BYWEEKNO=20;BYDAY=MO"
         ]
+    }
+
+    def 'verify equality with an equal WKST that is another instance'() {
+        given: 'a recurrence rule parsed from a string'
+        def recur = new Recur<LocalDate>('FREQ=WEEKLY;WKST=MO;BYDAY=TU')
+
+        and: 'a copy with an equal week start day that is not the same instance'
+        def copy = new Recur.Builder<LocalDate>(recur).weekStartDay(new WeekDay('MO')).build()
+
+        and: 'a copy made by serialization'
+        def bytes = new ByteArrayOutputStream()
+        new ObjectOutputStream(bytes).withCloseable { it.writeObject(recur) }
+        def restored = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())).withCloseable { it.readObject() }
+
+        expect:
+        recur.equals(copy)
+        recur.equals(restored)
+        recur.hashCode() == copy.hashCode()
+
+        and: 'another week start day still makes a difference'
+        !recur.equals(new Recur.Builder<LocalDate>(recur).weekStartDay(new WeekDay('SU')).build())
     }
 
     @Unroll

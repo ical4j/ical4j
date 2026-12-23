@@ -48,6 +48,7 @@ import java.time.chrono.IsoChronology;
 import java.time.temporal.*;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -277,9 +278,43 @@ public class Recur<T extends Temporal> implements Serializable {
 
     private final int maxIncrementCount = Configurator.getIntProperty(KEY_MAX_INCREMENT_COUNT).orElse(1_000);
 
+    /**
+     * When calculating dates matching this recur ({@code getDates()} or {@code getNextDate}), this property defines
+     * the most candidates the BY* rule parts may expand one recurrence period to. Each part multiplies the candidates
+     * of the parts before it, so a rule of a few hundred bytes could otherwise build tens of millions of dates for a
+     * single period (GHSA-jxfm-j6rg-c6rr). A rule that would exceed it throws {@link IllegalArgumentException}.
+     * <p>The default value is {@value #DEFAULT_MAX_CANDIDATES}. A value less than 1 corresponds to no maximum.</p>
+     */
+    public static final String KEY_MAX_CANDIDATES = "net.fortuna.ical4j.recur.maxcandidates";
+
+    /**
+     * The default for {@link #KEY_MAX_CANDIDATES}: every second of a day, for example, is 86,400 candidates.
+     */
+    public static final int DEFAULT_MAX_CANDIDATES = 100_000;
+
+    private transient int maxCandidates = DEFAULT_MAX_CANDIDATES;
+
+    // the most candidates each BY* part makes of one candidate, for this rule's frequency (see initRules)..
+    private transient long monthExpansion = 1;
+    private transient long weekNoExpansion = 1;
+    private transient long yearDayExpansion = 1;
+    private transient long monthDayExpansion = 1;
+    private transient long dayExpansion = 1;
+    private transient long hourExpansion = 1;
+    private transient long minuteExpansion = 1;
+    private transient long secondExpansion = 1;
+
+    // the BY* values that skipExcludedHours compares candidates with, without duplicates (see initRules)..
+    private transient @Nullable Set<Integer> limitHours;
+    private transient @Nullable Set<Integer> limitMonths;
+    private transient @Nullable Set<DayOfWeek> limitDays;
+
     private transient Logger log = LoggerFactory.getLogger(Recur.class);
 
     private static final Comparator<Temporal> CANDIDATE_SORTER = TemporalComparator.INSTANCE;
+
+    private static final List<Month> ALL_MONTHS = IntStream.rangeClosed(1, 12).mapToObj(Month::valueOf)
+            .collect(Collectors.toUnmodifiableList());
 
     private Frequency frequency;
 
@@ -944,15 +979,17 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     private boolean isLimitedDay(final Temporal date) {
-        final boolean monthMatches = monthList.isEmpty()
-                || monthList.stream().anyMatch(m -> m.getMonthOfYear() == date.get(ChronoField.MONTH_OF_YEAR));
-        final boolean dayMatches = dayList.isEmpty()
-                || dayList.stream().anyMatch(d -> WeekDay.getDayOfWeek(d) == DayOfWeek.of(date.get(ChronoField.DAY_OF_WEEK)));
+        // initialised by initRules, which getDates and getNextDate call before skipExcludedHours..
+        final Set<Integer> months = Objects.requireNonNull(limitMonths);
+        final Set<DayOfWeek> days = Objects.requireNonNull(limitDays);
+        final boolean monthMatches = months.isEmpty() || months.contains(date.get(ChronoField.MONTH_OF_YEAR));
+        final boolean dayMatches = days.isEmpty() || days.contains(DayOfWeek.of(date.get(ChronoField.DAY_OF_WEEK)));
         return monthMatches && dayMatches;
     }
 
     private boolean isLimitedHour(final Temporal date) {
-        return hourList.isEmpty() || hourList.contains(date.get(ChronoField.HOUR_OF_DAY));
+        final Set<Integer> hours = Objects.requireNonNull(limitHours);
+        return hours.isEmpty() || hours.contains(date.get(ChronoField.HOUR_OF_DAY));
     }
 
     /**
@@ -972,6 +1009,7 @@ public class Recur<T extends Temporal> implements Serializable {
         List<T> dates = new ArrayList<>();
         dates.add(date);
         if (monthRule != null) {
+            checkExpansion(dates.size(), monthExpansion, "BYMONTH");
             dates = monthRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -980,6 +1018,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (weekNoRule != null) {
+            checkExpansion(dates.size(), weekNoExpansion, "BYWEEKNO");
             dates = weekNoRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -988,6 +1027,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (yearDayRule != null) {
+            checkExpansion(dates.size(), yearDayExpansion, "BYYEARDAY");
             dates = yearDayRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -996,6 +1036,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (monthDayRule != null) {
+            checkExpansion(dates.size(), monthDayExpansion, "BYMONTHDAY");
             dates = monthDayRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -1017,6 +1058,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (dayRule != null) {
+            checkExpansion(dates.size(), dayExpansion, "BYDAY");
             dates = dayRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -1030,6 +1072,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (hourRule != null) {
+            checkExpansion(dates.size(), hourExpansion, "BYHOUR");
             dates = hourRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -1038,6 +1081,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (minuteRule != null) {
+            checkExpansion(dates.size(), minuteExpansion, "BYMINUTE");
             dates = minuteRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -1046,6 +1090,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         if (secondRule != null) {
+            checkExpansion(dates.size(), secondExpansion, "BYSECOND");
             dates = secondRule.apply(dates);
             // debugging..
             if (log.isDebugEnabled()) {
@@ -1130,10 +1175,29 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     private void initRules() {
+        maxCandidates = Configurator.getIntProperty(KEY_MAX_CANDIDATES).orElse(DEFAULT_MAX_CANDIDATES);
+        // A repeated BY* value selects the same candidates again, which only the distinct step at the end of
+        // getCandidates removes, so every repeat multiplied the candidates of a period and each limit check
+        // compared against it again (GHSA-jxfm-j6rg-c6rr). The rules are built from the distinct values; the
+        // lists themselves are kept as parsed.
+        final List<Month> monthList = distinct(this.monthList);
+        final List<Integer> weekNoList = distinct(this.weekNoList);
+        final List<Integer> yearDayList = distinct(this.yearDayList);
+        final List<Integer> monthDayList = distinct(this.monthDayList);
+        final List<WeekDay> dayList = distinct(this.dayList);
+        final List<Integer> hourList = distinct(this.hourList);
+        final List<Integer> minuteList = distinct(this.minuteList);
+        final List<Integer> secondList = distinct(this.secondList);
+        final List<Integer> setPosList = distinct(this.setPosList);
         // In a WEEKLY rule BYDAY expands to days of the week, which may fall in another month than the week's
         // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
         if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
             monthRule = new ByMonthRule<>(monthList, frequency, skip);
+        } else if (frequency == Frequency.YEARLY && !monthDayList.isEmpty() && weekNoList.isEmpty()
+                && yearDayList.isEmpty()) {
+            // In a YEARLY rule BYMONTHDAY expands to days of every month of the year, not only of the month of
+            // the seed (RFC 5545 §3.3.10).
+            monthRule = new ByMonthRule<>(ALL_MONTHS, frequency, skip);
         }
         if (!weekNoList.isEmpty()) {
             weekNoRule = new ByWeekNoRule<T>(weekNoList, frequency, WeekDay.getDayOfWeek(weekStartDay));
@@ -1153,7 +1217,16 @@ public class Recur<T extends Temporal> implements Serializable {
             monthDayRule = new ByMonthDayRule<>(monthDayList, frequency, skip);
         }
         if (!dayList.isEmpty()) {
-            dayRule = new ByDayRule<>(dayList, deriveFilterType(), WeekDay.getDayOfWeek(weekStartDay));
+            Frequency filterType = deriveFilterType();
+            // BYMONTHDAY and BYYEARDAY make BYDAY a limit, but its offsets still count within the month or year
+            // (RFC 5545 §3.3.10). Offsets are not allowed with other frequencies or with BYWEEKNO.
+            boolean limitOffsets = filterType == Frequency.DAILY && weekNoList.isEmpty()
+                    && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY)
+                    && dayList.stream().anyMatch(day -> day.getOffset() != 0);
+            if (limitOffsets) {
+                filterType = monthList.isEmpty() ? frequency : Frequency.MONTHLY;
+            }
+            dayRule = new ByDayRule<>(dayList, filterType, WeekDay.getDayOfWeek(weekStartDay), limitOffsets);
         }
         if (!hourList.isEmpty()) {
             hourRule = new ByHourRule<>(hourList, frequency);
@@ -1168,6 +1241,55 @@ public class Recur<T extends Temporal> implements Serializable {
             setPosRule = new BySetPosRule<T>(setPosList);
         }
 
+        // How many candidates each part can make of one candidate (RFC 5545 §3.3.10, the table of BY* parts that
+        // expand or limit for each FREQ). A part that limits makes at most one.
+        monthExpansion = monthRule == null || frequency != Frequency.YEARLY ? 1
+                : (monthList.isEmpty() ? ALL_MONTHS.size() : monthList.size());
+        weekNoExpansion = Math.max(1, weekNoList.size());
+        yearDayExpansion = frequency == Frequency.YEARLY ? Math.max(1, yearDayList.size()) : 1;
+        monthDayExpansion = frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY
+                ? Math.max(1, monthDayList.size()) : 1;
+        if (dayList.isEmpty() || !monthDayList.isEmpty() || !yearDayList.isEmpty()
+                || !coarserThan(Frequency.DAILY)) {
+            dayExpansion = 1;
+        } else if (frequency == Frequency.WEEKLY || !weekNoList.isEmpty()) {
+            // the days of one week..
+            dayExpansion = dayList.size();
+        } else if (frequency == Frequency.MONTHLY || !monthList.isEmpty()) {
+            // a day of the week occurs at most five times in a month..
+            dayExpansion = 5L * dayList.size();
+        } else {
+            // ..and at most 53 times in a year
+            dayExpansion = 53L * dayList.size();
+        }
+        hourExpansion = coarserThan(Frequency.HOURLY) ? Math.max(1, hourList.size()) : 1;
+        minuteExpansion = coarserThan(Frequency.MINUTELY) ? Math.max(1, minuteList.size()) : 1;
+        secondExpansion = coarserThan(Frequency.SECONDLY) ? Math.max(1, secondList.size()) : 1;
+
+        limitMonths = monthList.stream().map(Month::getMonthOfYear).collect(Collectors.toSet());
+        limitDays = dayList.stream().map(WeekDay::getDayOfWeek).collect(Collectors.toSet());
+        limitHours = new HashSet<>(hourList);
+    }
+
+    private static <E> List<E> distinct(final List<E> values) {
+        return values.size() < 2 ? values : new ArrayList<>(new LinkedHashSet<>(values));
+    }
+
+    /**
+     * Throws if applying a BY* rule part that expands each candidate to at most the specified number would exceed
+     * the candidates allowed for one period ({@link #KEY_MAX_CANDIDATES}). Checked before the part is applied, so
+     * that the candidates are never built.
+     */
+    private void checkExpansion(final int candidates, final long perCandidate, final String part) {
+        if (maxCandidates > 0 && candidates * perCandidate > maxCandidates) {
+            throw new IllegalArgumentException(String.format(
+                    "%s would expand %d candidates to as many as %d in one period, more than the maximum of %d (%s)",
+                    part, candidates, candidates * perCandidate, maxCandidates, KEY_MAX_CANDIDATES));
+        }
+    }
+
+    private boolean coarserThan(final Frequency other) {
+        return frequency.compareTo(other) > 0;
     }
 
     /**
@@ -1230,7 +1352,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 Objects.equals(hourList, recur.hourList) && Objects.equals(dayList, recur.dayList) &&
                 Objects.equals(monthDayList, recur.monthDayList) && Objects.equals(yearDayList, recur.yearDayList) &&
                 Objects.equals(weekNoList, recur.weekNoList) && Objects.equals(monthList, recur.monthList) &&
-                Objects.equals(setPosList, recur.setPosList) && weekStartDay == recur.weekStartDay;
+                Objects.equals(setPosList, recur.setPosList) && Objects.equals(weekStartDay, recur.weekStartDay);
     }
 
     @Override

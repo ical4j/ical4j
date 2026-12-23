@@ -64,6 +64,8 @@ public interface RecurrenceSupport<T extends Component> extends PropertyContaine
      *
      * @param period a range to calculate recurrences for
      * @return a set of periods
+     * @throws IllegalArgumentException if the recurrence or exception rules generate more periods than the limit
+     * set by {@link #KEY_MAX_PERIODS}
      */
     <R extends Temporal> Set<Period<R>> calculateRecurrenceSet(final Period<? extends Temporal> period);
 
@@ -79,6 +81,22 @@ public interface RecurrenceSupport<T extends Component> extends PropertyContaine
      * The default for {@link #KEY_MAX_OCCURRENCES}.
      */
     int DEFAULT_MAX_OCCURRENCES = 10_000;
+
+    /**
+     * The configuration key for the most periods {@link #calculateRecurrenceSet(Period)} generates from the
+     * recurrence rules, or from the exception rules, of one component. The search for occurrences starts one
+     * occurrence duration before the queried period, so that occurrences in progress are found; with a long DURATION
+     * or a distant DTEND even a point query reaches back to DTSTART, and a secondly or minutely rule then yields an
+     * occurrence for every interval since (GHSA-948p-w3h8-6prc). More throws {@link IllegalArgumentException}, as
+     * the set would be incomplete.
+     * <p>The default value is {@value #DEFAULT_MAX_PERIODS}. A value less than 1 corresponds to no maximum.</p>
+     */
+    String KEY_MAX_PERIODS = "net.fortuna.ical4j.recur.maxperiods";
+
+    /**
+     * The default for {@link #KEY_MAX_PERIODS}.
+     */
+    int DEFAULT_MAX_PERIODS = 100_000;
 
     /**
      * Returns a copy of this component for each occurrence in the specified period, with a RECURRENCE-ID for the

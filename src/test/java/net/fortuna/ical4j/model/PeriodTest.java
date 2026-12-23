@@ -34,13 +34,19 @@ package net.fortuna.ical4j.model;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.threeten.extra.Interval;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.temporal.Temporal;
 import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -120,4 +126,69 @@ public class PeriodTest {
 		assertEquals(end.toInstant(), interval.getEnd(),
 				"End instant must not be shifted by system timezone");
 	}
+
+    /**
+     * Regression test for VFREEBUSY (#688).
+     * When start/end are ZonedDateTime values, period.toInterval() must resolve them in the period's own
+     * zone, not in the system timezone, also across an offset transition.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"UTC", "Asia/Bangkok", "Europe/Moscow"})
+    public void testZonedDateTimeNotShiftedBySystemTimezone(String defaultTimeZone) {
+        //Simulated system timezone
+        TimeZone.setDefault(TimeZone.getTimeZone(defaultTimeZone));
+
+        //22:00 CET before the Berlin spring transition (2024-03-31), plus eight hours is 07:00 CEST
+        ZonedDateTime start = ZonedDateTime.of(2024, 3, 30, 22, 0, 0, 0, ZoneId.of("Europe/Berlin"));
+        ZonedDateTime end = start.plusHours(8);
+
+        Interval interval = new Period<>(start, end).toInterval();
+
+        assertEquals(Interval.parse("2024-03-30T21:00:00Z/2024-03-31T05:00:00Z"), interval,
+                "Interval must be resolved in the period's zone, not the system timezone");
+    }
+
+    /**
+     * A duration is exact for every instance (RFC 5545, 3.8.5.3), so the interval of a zoned period with a
+     * duration is not stretched over an offset transition (#688).
+     */
+    @Test
+    public void testZonedDateTimeDurationNotStretchedByOffsetTransition() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        ZonedDateTime start = ZonedDateTime.of(2024, 3, 30, 22, 0, 0, 0, ZoneId.of("Europe/Berlin"));
+
+        Interval interval = new Period<>(start, Duration.ofHours(8)).toInterval();
+
+        assertEquals(Interval.parse("2024-03-30T21:00:00Z/2024-03-31T05:00:00Z"), interval,
+                "Interval must be the start instant plus the duration");
+    }
+
+    /**
+     * A floating period has no zone of its own, so it is still resolved in the supplied zone.
+     */
+    @Test
+    public void testFloatingDateTimeResolvedInSuppliedZone() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        Period<LocalDateTime> period = new Period<>(LocalDateTime.of(2024, 3, 30, 22, 0),
+                LocalDateTime.of(2024, 3, 31, 6, 0));
+
+        assertEquals(Interval.parse("2024-03-30T15:00:00Z/2024-03-30T23:00:00Z"),
+                period.toInterval(ZoneId.of("Asia/Bangkok")),
+                "Floating interval must be resolved in the supplied zone");
+    }
+
+    /**
+     * Normalisation can pair a zoned start with a floating end: each boundary keeps its own rule (#688).
+     */
+    @Test
+    public void testZonedDateTimeStartWithFloatingEnd() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        ZonedDateTime start = ZonedDateTime.of(2024, 3, 30, 22, 0, 0, 0, ZoneId.of("Europe/Berlin"));
+
+        Period<Temporal> period = new Period<>(start, LocalDateTime.of(2024, 3, 31, 6, 0));
+
+        assertEquals(Interval.parse("2024-03-30T21:00:00Z/2024-03-30T23:00:00Z"),
+                period.toInterval(ZoneId.of("Asia/Bangkok")),
+                "Zoned start must be resolved in its zone, floating end in the supplied zone");
+    }
 }
