@@ -4996,7 +4996,7 @@ acceptedBreaks:
       old: "method net.fortuna.ical4j.model.FluentComponent net.fortuna.ical4j.model.FluentComponent::withProperty(net.fortuna.ical4j.model.Property) @ net.fortuna.ical4j.model.component.CalendarComponent"
       new: "method net.fortuna.ical4j.model.component.CalendarComponent net.fortuna.ical4j.model.component.CalendarComponent::withProperty(net.fortuna.ical4j.model.Property)"
       justification: "covariant_fluent_target: CalendarComponent overrides withProperty() with a covariant return type (#758); javac generates a bridge method with the old signature"
-  "4.5.1":
+  "4.5.2":
     org.mnode.ical4j:ical4j:
     - code: "java.class.removed"
       old: "class groovy.runtime.metaclass.net.fortuna.ical4j.model.ComponentListMetaClass"
