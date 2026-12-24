@@ -248,6 +248,18 @@ class RecurRScaleSpec extends Specification {
                 ['2025-06-28', '2026-06-18', '2027-06-08']
     }
 
+    def 'a weekly rule includes a month that ends before the day of the week of DTSTART'() {
+        expect: 'month 13 of 1726, from Monday 6 to Friday 10 September 2010, and of 1727, from 6 to 11 September 2011'
+        dates('RSCALE=COPTIC;FREQ=WEEKLY;BYMONTH=13;BYDAY=MO,WE,FR', '2010-09-05', '2011-12-31')*.toString() ==
+                ['2010-09-06', '2010-09-08', '2010-09-10', '2011-09-07', '2011-09-09']
+    }
+
+    def 'a daily rule is searched past the years without an occurrence'() {
+        expect: 'the Fridays that are 30 Ramadan'
+        dates('RSCALE=ISLAMIC;FREQ=DAILY;BYMONTH=9;BYMONTHDAY=30;BYDAY=FR;COUNT=3', '2025-01-01', '2060-12-31')
+                *.toString() == ['2035-11-30', '2043-09-04', '2046-08-03']
+    }
+
     def 'a sparse rule keeps the phase of INTERVAL'() {
         given:
         def seed = LocalDate.of(2025, 1, 1)
@@ -459,6 +471,44 @@ class RecurRScaleSpec extends Specification {
         'FREQ=WEEKLY;BYDAY=SA'                  | '2025-03-22T23:30' | '2025-04-05T23:30' | 'America/Nuuk'     | ['2025-03-22T23:30', '2025-03-30T00:30', '2025-04-05T23:30']
         'FREQ=DAILY;BYHOUR=0,23;BYMINUTE=10,50' | '2025-03-29T00:50' | '2025-03-30T00:30' | 'America/Nuuk'     | ['2025-03-29T00:50', '2025-03-30T00:10']
         'FREQ=DAILY;BYHOUR=0,23;BYMINUTE=10,50' | '2025-03-29T00:50' | '2025-03-30T23:10' | 'America/Nuuk'     | ['2025-03-29T00:50', '2025-03-30T00:10', '2025-03-30T00:50', '2025-03-30T23:10']
+    }
+
+    def 'a search that ends the day after one that a zone skips includes it: #rule until #end'() {
+        given:
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of(zone))
+        def until = Instant.parse(end)
+        def utc = until.toString().replaceAll('[-:]', '')
+
+        expect: 'the same dates for the end of the search and for UNTIL'
+        new Recur<ZonedDateTime>("RSCALE=$rule".toString()).getDates(seed, seed, until.atZone(seed.zone))
+                *.toLocalDateTime()*.toString() == expected
+        new Recur<ZonedDateTime>("RSCALE=$rule;UNTIL=$utc".toString()).getDates(seed, seed, seed.plusYears(1))
+                *.toLocalDateTime()*.toString() == expected
+
+        where:
+        rule                                | start              | zone                | end                    | expected
+        'ISLAMIC;FREQ=DAILY;BYHOUR=2'       | '2011-12-27T09:00' | 'Pacific/Apia'      | '2011-12-30T18:00:00Z' | ['2011-12-28T02:00', '2011-12-29T02:00', '2011-12-31T02:00']
+        'ISLAMIC;FREQ=DAILY;BYHOUR=0'       | '2011-12-27T09:00' | 'Pacific/Apia'      | '2011-12-30T10:00:00Z' | ['2011-12-28T00:00', '2011-12-29T00:00', '2011-12-31T00:00']
+        'COPTIC;FREQ=DAILY;BYHOUR=0,1,2,3'  | '1993-08-19T09:00' | 'Pacific/Kwajalein' | '1993-08-21T14:22:00Z' | ['1993-08-20T00:00', '1993-08-20T01:00', '1993-08-20T02:00', '1993-08-20T03:00', '1993-08-22T00:00', '1993-08-22T01:00', '1993-08-22T02:00']
+    }
+
+    def 'a search from the end of a day that a clock change makes longer includes it'() {
+        given: 'a day of 25 hours, Sunday 2 November 2025'
+        def seed = ZonedDateTime.of(2025, 10, 1, 23, 30, 0, 0, ZoneId.of('America/New_York'))
+        def last = seed.withMonth(11).withDayOfMonth(2)
+
+        expect:
+        new Recur<ZonedDateTime>('RSCALE=ISLAMIC;FREQ=DAILY').getDates(seed, last, last) == [last]
+    }
+
+    def 'BYSETPOS counts the dates of a period after a zone moved them'() {
+        given: 'a zone where 02:00 on 9 March 2025 is moved to 03:00, so that day has one date'
+        def seed = ZonedDateTime.of(2025, 3, 8, 9, 0, 0, 0, ZoneId.of('America/New_York'))
+
+        expect:
+        new Recur<ZonedDateTime>('RSCALE=ISLAMIC;FREQ=DAILY;BYHOUR=2,3;BYSETPOS=2')
+                .getDates(seed, seed, seed.plusDays(3))*.toLocalDateTime()*.toString() ==
+                ['2025-03-10T03:00', '2025-03-11T03:00']
     }
 
     def 'a weekly rule includes a month that starts on the last day of a week'() {
