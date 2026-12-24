@@ -222,7 +222,7 @@ public class Recur<T extends Temporal> implements Serializable {
 
         /**
          * The arithmetic (tabular) Hijri calendar, with 11 leap years in every 30 and the civil epoch, Friday 16 July
-         * 622 in the Julian calendar.
+         * 622 in the Julian calendar. A rule can also name it ISLAMICC, which is written as ISLAMIC-CIVIL.
          * <p>It is calculated, so a date can differ by a day or more from {@link #ISLAMIC_UMALQURA} and from a
          * local sighting of the moon. java.time has no chronology for it: {@link #getChronology()} names the one
          * with the same ranges of months and days.</p>
@@ -262,12 +262,21 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         private static RScale parse(final String value) {
+            final RScale rscale = find(value);
+            if (rscale == null) {
+                throw new IllegalArgumentException("Invalid value " + value + " for " + RSCALE);
+            }
+            return rscale;
+        }
+
+        private static @Nullable RScale find(final String value) {
             for (RScale rscale : values()) {
                 if (rscale.toString().equalsIgnoreCase(value)) {
                     return rscale;
                 }
             }
-            throw new IllegalArgumentException("Invalid value " + value + " for " + RSCALE);
+            // the deprecated CLDR name, which is treated as the calendar it is an alias of (RFC 7529 section 5)
+            return "ISLAMICC".equalsIgnoreCase(value) ? ISLAMIC_CIVIL : null;
         }
     }
 
@@ -504,11 +513,9 @@ public class Recur<T extends Temporal> implements Serializable {
     private static Chronology initialChronology(final List<String> tokens) {
         for (int i = 0; i < tokens.size() - 1; i += 2) {
             if (RSCALE.equalsIgnoreCase(tokens.get(i))) {
-                final String value = tokens.get(i + 1);
-                for (RScale rscale : RScale.values()) {
-                    if (rscale.toString().equalsIgnoreCase(value) && RScaleCalendar.of(rscale) != null) {
-                        return Chronology.of(rscale.getChronology());
-                    }
+                final RScale rscale = RScale.find(tokens.get(i + 1));
+                if (rscale != null && RScaleCalendar.of(rscale) != null) {
+                    return Chronology.of(rscale.getChronology());
                 }
             }
         }
