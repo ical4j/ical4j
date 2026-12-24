@@ -192,7 +192,7 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
         if (period == null) {
             return null;
         }
-        final List<T> dates = recur.getCandidates(seed, period);
+        final List<T> dates = recur.getRScaleCandidates(seed, nextPeriod);
         if (!dates.isEmpty()) {
             emptyPeriods = 0;
             nextPeriod++;

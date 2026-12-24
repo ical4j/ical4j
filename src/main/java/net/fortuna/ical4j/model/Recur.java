@@ -1109,16 +1109,23 @@ public class Recur<T extends Temporal> implements Serializable {
      * @return a List of Temporal of the same type as the seed date
      */
     List<T> getCandidates(final T rootSeed, final T date) {
-        if (rscalePeriods != null) {
-            final List<T> dates = rscalePeriods.getDates(rootSeed, date);
-            if (maxCandidates > 0 && dates.size() > maxCandidates) {
-                throw new IllegalArgumentException(String.format(
-                        "The rule parts that select days make %d candidates in one period, more than the maximum of "
-                                + "%d (%s)", dates.size(), maxCandidates, KEY_MAX_CANDIDATES));
-            }
-            return applyTimeRules(rootSeed, dates);
-        }
         return applyTimeRules(rootSeed, applyDayRules(rootSeed, date));
+    }
+
+    /**
+     * Returns the dates of a period of a rule that is calculated in the calendar of its RSCALE rule part.
+     *
+     * @param rootSeed the start date of the first instance of the recurrence
+     * @param index    the number of the period, as for {@link RScalePeriods#getPeriod}
+     */
+    List<T> getRScaleCandidates(final T rootSeed, final long index) {
+        final List<T> dates = Objects.requireNonNull(rscalePeriods).getDates(rootSeed, index);
+        if (maxCandidates > 0 && dates.size() > maxCandidates) {
+            throw new IllegalArgumentException(String.format(
+                    "The rule parts that select days make %d candidates in one period, more than the maximum of "
+                            + "%d (%s)", dates.size(), maxCandidates, KEY_MAX_CANDIDATES));
+        }
+        return applyTimeRules(rootSeed, dates);
     }
 
     /**
@@ -1226,6 +1233,10 @@ public class Recur<T extends Temporal> implements Serializable {
 
         if (monthLimitRule != null) {
             dates = monthLimitRule.apply(dates);
+        }
+
+        if (rscalePeriods != null) {
+            dates = rscalePeriods.atZone(rootSeed, dates);
         }
 
         // Overlapping selectors must not shift BYSETPOS positions or consume COUNT twice.

@@ -41,24 +41,27 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
 import java.time.zone.ZoneOffsetTransition;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.LongPredicate;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
 /**
  * The recurrence periods of a rule in the calendar of its RSCALE rule part (RFC 7529 section 4), and the days that
  * the BYMONTH, BYWEEKNO, BYYEARDAY, BYMONTHDAY and BYDAY rule parts select in each of them. The rule parts for the
- * time of day, and BYSETPOS, don't depend on the calendar and are applied by {@link Recur#getCandidates}.
+ * time of day, and BYSETPOS, don't depend on the calendar and are applied by {@link Recur#getRScaleCandidates}.
  *
  * <p>SKIP applies to the invalid dates of RFC 7529 section 4.1: a leap month of BYMONTH that the year doesn't have, a
  * day of BYMONTHDAY or of the seed that the month doesn't have, and in a YEARLY rule a day of BYYEARDAY that the year
@@ -68,8 +71,12 @@ import java.util.stream.LongStream;
  *
  * <p>Periods are numbered from zero, the period of the seed, and are INTERVAL apart. The weeks of BYWEEKNO belong to
  * week-based years, so with it the period of the seed is its week-based year. The period before the seed's, number
- * -1, can have dates on or after the seed (see {@link #getFirstPeriod()}). A period is represented by its
- * first day in a WEEKLY, MONTHLY or YEARLY rule, and otherwise by the seed plus the intervals before it.</p>
+ * -1, can have dates on or after the seed (see {@link #getFirstPeriod()}).</p>
+ *
+ * <p>The days of a DAILY, WEEKLY, MONTHLY or YEARLY rule are worked out without the time zone of the seed, which can
+ * move the time of day of the seed on some of them: the zone is only applied to complete local times (see
+ * {@link #atZone}). The periods of a rule with a shorter frequency are elapsed time, so those are dates in the
+ * zone.</p>
  *
  * @param <T> the temporal type of the seed
  */
@@ -130,31 +137,51 @@ final class RScalePeriods<T extends Temporal> {
     }
 
     /**
+     * The date representing a period, to compare it with other dates: the seed plus the intervals before it, or in a
+     * WEEKLY, MONTHLY or YEARLY rule the first day of the period. A zone can move it, so it doesn't tell the day.
+     *
      * @param seed  the start date of the first instance of the recurrence
      * @param index the number of the period
      * @return the date representing the period, or null if it is past the years that rules are calculated in
      */
     @Nullable T getPeriod(T seed, long index) {
-        if (frequency != Frequency.WEEKLY && frequency != Frequency.MONTHLY && frequency != Frequency.YEARLY) {
-            final T period;
-            try {
-                period = recur.increment(seed, index);
-            } catch (DateTimeException | ArithmeticException e) {
-                // past the range of the temporal type..
-                return null;
-            }
-            return !period.isSupported(ChronoField.EPOCH_DAY) || RScaleCalendar.isDayInRange(epochDay(period))
-                    ? period : null;
+        if (hasDays(seed)) {
+            final OptionalLong day = getFirstDay(seed, index);
+            return day.isPresent() ? withEpochDay(seed, day.getAsLong()) : null;
         }
-        final long seedDay = epochDay(seed);
-        if (!RScaleCalendar.isDayInRange(seedDay)) {
+        final T period;
+        try {
+            period = recur.increment(seed, index);
+        } catch (DateTimeException | ArithmeticException e) {
+            // past the range of the temporal type..
             return null;
         }
+        return !period.isSupported(ChronoField.EPOCH_DAY) || RScaleCalendar.isDayInRange(epochDay(period))
+                ? period : null;
+    }
+
+    /**
+     * Whether periods are days or longer. A DAILY rule doesn't need the days if it has no parts that limit them, so it
+     * also supports a seed without a local date (such as an Instant).
+     */
+    private boolean hasDays(T seed) {
+        return frequency == Frequency.WEEKLY || frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY
+                || (frequency == Frequency.DAILY && seed.isSupported(ChronoField.EPOCH_DAY));
+    }
+
+    /**
+     * The first day of a period of a DAILY, WEEKLY, MONTHLY or YEARLY rule, or none if it is past the years that rules
+     * are calculated in.
+     */
+    private OptionalLong getFirstDay(T seed, long index) {
+        final long seedDay = epochDay(seed);
+        if (!RScaleCalendar.isDayInRange(seedDay)) {
+            return OptionalLong.empty();
+        }
         final long step = index * Math.max(recur.getInterval(), 1);
-        if (frequency == Frequency.WEEKLY) {
-            // not the day of the seed: the zone may not have it, and the day after can be in another week..
-            final long week = startOfWeek(seedDay) + 7 * step;
-            return RScaleCalendar.isDayInRange(week) ? withEpochDay(seed, week) : null;
+        if (frequency == Frequency.DAILY || frequency == Frequency.WEEKLY) {
+            final long day = frequency == Frequency.DAILY ? seedDay + step : startOfWeek(seedDay) + 7 * step;
+            return RScaleCalendar.isDayInRange(day) ? OptionalLong.of(day) : OptionalLong.empty();
         }
         final RScaleCalendar.Date seedDate = calendar.dateOf(seedDay);
         final int monthsInYear = calendar.getMonthsInYear();
@@ -167,7 +194,8 @@ final class RScalePeriods<T extends Temporal> {
             year = Math.floorDiv(months, (long) monthsInYear);
             month = Math.floorMod(months, monthsInYear) + 1;
         }
-        return RScaleCalendar.isYearInRange(year) ? withEpochDay(seed, calendar.monthStart(year, month)) : null;
+        return RScaleCalendar.isYearInRange(year) ? OptionalLong.of(calendar.monthStart(year, month))
+                : OptionalLong.empty();
     }
 
     /**
@@ -223,14 +251,12 @@ final class RScalePeriods<T extends Temporal> {
                 || !period.isSupported(ChronoField.EPOCH_DAY)) {
             return index + 1;
         }
-        long day = epochDay(period);
-        if (frequency == Frequency.WEEKLY) {
-            day = nextIncludedDay(startOfWeek(day) + 7);
-            // the first day of the week can be up to six days before the included one..
-            return firstNotBefore(seed, index + 1, withEpochDay(period, day - 6));
+        if (hasDays(seed)) {
+            return getNextPeriod(epochDay(seed), index);
         }
+        final long day = epochDay(period);
         if (isIncludedDay(day)) {
-            if (frequency == Frequency.DAILY || isIncludedHour(period)) {
+            if (isIncludedHour(period)) {
                 return index + 1;
             }
             Temporal hour = period;
@@ -240,6 +266,19 @@ final class RScalePeriods<T extends Temporal> {
             return firstNotBefore(seed, index + 1, hour);
         }
         return firstNotBefore(seed, index + 1, startOfDay(period, nextIncludedDay(day + 1)));
+    }
+
+    /**
+     * The first period of a DAILY or WEEKLY rule after the specified one that has an included day, or is an interval
+     * after such a period.
+     */
+    private long getNextPeriod(long seedDay, long index) {
+        final int days = frequency == Frequency.WEEKLY ? 7 : 1;
+        final long first = frequency == Frequency.WEEKLY ? startOfWeek(seedDay) : seedDay;
+        final long length = (long) days * Math.max(recur.getInterval(), 1);
+        final long next = nextIncludedDay(first + index * length + days);
+        // rounded up from the day, or the first day of its week, to a whole number of intervals..
+        return -Math.floorDiv(first - (next - Math.floorMod(next - first, days)), length);
     }
 
     /**
@@ -331,38 +370,64 @@ final class RScalePeriods<T extends Temporal> {
     /**
      * Applies the rule parts that select days.
      *
-     * @param seed   the start date of the first instance of the recurrence
-     * @param period the date representing the period
-     * @return the dates of the period in order, with the time of day of the seed
+     * @param seed  the start date of the first instance of the recurrence
+     * @param index the number of the period
+     * @return the dates of the period in order, with the time of day of the seed. Those of a DAILY, WEEKLY, MONTHLY or
+     * YEARLY rule are local times: see {@link #atZone}
      */
-    List<T> getDates(T seed, T period) {
-        if (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY || frequency == Frequency.WEEKLY) {
-            final long seedDay = epochDay(seed);
-            final long day = epochDay(period);
-            final LongStream days;
-            if (frequency == Frequency.WEEKLY) {
-                final long start = startOfWeek(day);
-                days = LongStream.range(start, start + 7).filter(d -> isInWeekDays(d, seedDay) && isIncludedDay(d));
-            } else {
-                final RScaleCalendar.Date date = calendar.dateOf(day);
-                days = frequency == Frequency.MONTHLY ? monthlyDays(date, seedDay) : yearlyDays(date.year, seedDay);
-            }
-            final List<T> dates = new ArrayList<>();
-            days.sorted().distinct().forEach(d -> {
-                final T date = withEpochDay(seed, d);
-                // a zone that changed sides of the date line has no such day, which is ignored (RFC 5545 section 3.3.10)
-                if (epochDay(date) == d) {
-                    dates.add(date);
-                }
-            });
+    List<T> getDates(T seed, long index) {
+        if (!hasDays(seed)) {
+            final T period = getPeriod(seed, index);
+            // the calendar is not needed, so any temporal type is supported, without parts that limit the days..
+            return period != null && ((recur.getMonthList().isEmpty() && yearDays.isEmpty() && monthDays.isEmpty()
+                    && weekDays.isEmpty()) || isIncludedDay(epochDay(period)))
+                    ? Collections.singletonList(period) : Collections.emptyList();
+        }
+        final OptionalLong firstDay = getFirstDay(seed, index);
+        if (!firstDay.isPresent()) {
+            return Collections.emptyList();
+        }
+        final T localSeed = withZoneSameLocal(seed, ZoneOffset.UTC);
+        return selectDays(firstDay.getAsLong(), epochDay(seed)).sorted().distinct().filter(day -> isDayOfZone(seed, day))
+                .mapToObj(day -> withEpochDay(localSeed, day)).collect(Collectors.toList());
+    }
+
+    private LongStream selectDays(long firstDay, long seedDay) {
+        if (frequency == Frequency.DAILY) {
+            return LongStream.of(firstDay).filter(this::isIncludedDay);
+        } else if (frequency == Frequency.WEEKLY) {
+            return LongStream.range(firstDay, firstDay + 7).filter(d -> isInWeekDays(d, seedDay) && isIncludedDay(d));
+        }
+        final RScaleCalendar.Date date = calendar.dateOf(firstDay);
+        return frequency == Frequency.MONTHLY ? monthlyDays(date, seedDay) : yearlyDays(date.year, seedDay);
+    }
+
+    /**
+     * Whether the zone of the seed has a day. A zone that changed sides of the date line skipped one, which is ignored
+     * (RFC 5545 section 3.3.10).
+     */
+    private boolean isDayOfZone(T seed, long epochDay) {
+        return !(seed instanceof ZonedDateTime) || LocalDate.ofEpochDay(epochDay)
+                .atStartOfDay(((ZonedDateTime) seed).getZone()).getLong(ChronoField.EPOCH_DAY) == epochDay;
+    }
+
+    /**
+     * Applies the zone of the seed to the local times of {@link #getDates}, which are in UTC as that has every local
+     * time. A time that the zone skips is moved by the length of the clock change, and of a repeated time the first
+     * is used (RFC 5545 section 3.3.5).
+     */
+    List<T> atZone(T seed, List<T> dates) {
+        if (!(seed instanceof ZonedDateTime) || !hasDays(seed)) {
             return dates;
         }
-        // the calendar is not needed, so any temporal type is supported, without parts that limit the days..
-        if ((recur.getMonthList().isEmpty() && yearDays.isEmpty() && monthDays.isEmpty() && weekDays.isEmpty())
-                || isIncludedDay(epochDay(period))) {
-            return Collections.singletonList(period);
-        }
-        return Collections.emptyList();
+        final ZoneId zone = ((ZonedDateTime) seed).getZone();
+        return dates.stream().map(date -> withZoneSameLocal(date, zone)).collect(Collectors.toList());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <D extends Temporal> D withZoneSameLocal(D date, ZoneId zone) {
+        return date instanceof ZonedDateTime
+                ? (D) ((ZonedDateTime) date).toLocalDateTime().atZone(zone) : date;
     }
 
     private LongStream monthlyDays(RScaleCalendar.Date date, long seedDay) {
