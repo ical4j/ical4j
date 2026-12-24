@@ -58,7 +58,7 @@ mavenPublishing {
     pom {
         url = 'http://ical4j.github.io'       // identical across all nine
         scm { url = "https://github.com/ical4j/${rootProject.name}" }  // overridable, see below
-        licenses { … }   // one URL for all nine: ical4j/ical4j/master/LICENSE.txt
+        licenses { … }   // each repo's own licence file (D8)
         developers { … } // identical across all nine
     }
 }
@@ -71,12 +71,13 @@ The POM `url` is not derived. It is `http://ical4j.github.io` in all nine repos,
 Genuinely varying, and therefore parameterised via an extension or `gradle.properties`:
 - **`group`**: `org.mnode.ical4j` for `ical4j`, `ical4j-vcard`, `ical4j-extensions` and `ical4j-zoneinfo-outlook`. `org.ical4j` for `ical4j-serializer`, `ical4j-template`, `ical4j-connector`, `ical4j-command` and `ical4j-integration`. The plugin MUST NOT hardcode a group.
 - **Java release target**: 11 for most, 17 for `ical4j-template` and `ical4j-command`. This is the bytecode target (`sourceCompatibility` today), not the build JDK. Every repo already builds on JDK 17: core needs it for Error Prone/NullAway, and `ical4j-serializer` sets a JDK 17 toolchain while targeting 11.
+- **Licence filename and release branch**: `LICENSE` or `LICENSE.txt`, and `master` or `main` (D8).
 - **SCM URL override**: `ical4j-command`'s root project is `ict` but its repository is `ical4j-command`, so derivation needs an override for this one repo.
 - **`description`**, **dependencies**, **revapi baseline**: stay in the consuming build.
 
 Two known exceptions to the derivation, both to be reconciled during adoption rather than encoded as special cases:
 - **Branch entries.** `ical4j` keeps `branchPrefix` entries for its 1.x and 2.x maintenance branches, `ical4j-vcard` has `branchPrefix`/`branchVersionCreator` entries for its 1.x maintenance branch, and `ical4j-command` uses `branchVersionCreator = ['main': 'simple']`.
-- **Licence URLs.** Repos still disagree. `standardise-build-publishing` D4 deliberately preserved the inconsistency so its POM diffs stayed clean, so this change is where one value wins. D8 settles it.
+- **Licence URLs.** Repos still disagree. `standardise-build-publishing` D4 deliberately preserved the inconsistency so its POM diffs stayed clean, so this change had to settle them. D8 does: each repo cites its own file.
 
 ### D3. Version catalog published as a TOML artifact
 
@@ -146,18 +147,26 @@ The rest of the rollout:
 
 Today the matrix is JDK 17 for builds everywhere and 17 + 21 in `test.yml` and core's release check, plus GraalVM 25 for `ical4j-command`'s native-image job.
 
-### D8. One licence URL: `ical4j/ical4j/master/LICENSE.txt`
+### D8. Each repo's POM cites its own licence file
 
-Repos use three licence URLs today, and two are broken:
-- `ical4j/ical4j/master/LICENSE.txt` (`ical4j`) resolves.
-- `ical4j/ical4j/master/LICENSE` (`ical4j-vcard`, `-serializer`, `-template`, `-connector`, `-command`, `-integration`) returns 404, because that file is named `LICENSE.txt`.
-- Per-repo `LICENSE.txt` resolves for `ical4j-extensions` but returns 404 for `ical4j-zoneinfo-outlook`, whose file is `LICENSE`.
+The licence URL in each POM points at the licence file in that repo, on its release branch:
 
-`publishing-conventions` uses `https://raw.githubusercontent.com/ical4j/ical4j/master/LICENSE.txt` for every repo. It is the one URL that already works, and every published core POM (3.x and 4.x) and core's OSGi `Bundle-License` header link to it.
+| Repo | Licence URL path |
+|---|---|
+| `ical4j` | `ical4j/master/LICENSE.txt` |
+| `ical4j-vcard`, `ical4j-extensions` | `<repo>/master/LICENSE.txt` |
+| `ical4j-template`, `ical4j-connector`, `ical4j-zoneinfo-outlook`, `ical4j-integration` | `<repo>/master/LICENSE` |
+| `ical4j-serializer`, `ical4j-command` | `<repo>/main/LICENSE` |
 
-**Rejected: renaming core's file to `LICENSE`.** That would repair the links in satellite releases already published with `ical4j/master/LICENSE`. But it would break the link in every published core release, because POMs on Central can't be changed and raw GitHub URLs don't follow renames. Core has far more releases than the satellites.
+All nine licences are BSD-3-Clause, but the copyright lines differ. `ical4j-serializer`, `ical4j-template` and `ical4j-command` say "iCal4j" (2021, 2019, 2022), while the rest say "2012, Ben Fortuna". A single shared URL would make three POMs cite a copyright line their own repo doesn't use.
 
-Adopting the convention changes the licence URL in all eight satellite POMs (`ical4j-extensions` currently links to its own copy). That is an intended POM difference, to be recorded in each repo's adoption task rather than eliminated. Satellite releases already published with a dead link stay dead.
+The URLs were corrected ahead of this change, on 2026-12-24, in one PR per repo. Before that, six satellites linked to `ical4j/ical4j/master/LICENSE`, and `ical4j-zoneinfo-outlook` linked to its own `LICENSE.txt`. Both paths returned 404. `ical4j-integration` had no licence file, so its PR adds one, using core's text, whose copyright line matches its source headers. Its URL resolves once that file reaches `master`.
+
+The convention plugin therefore cannot hardcode the licence URL. The repo part derives from the repository name, but the filename (`LICENSE` or `LICENSE.txt`) and the release branch (`master` or `main`) vary. Both become parameters with defaults: `LICENSE` and `master`, the most common values. Renaming the files to remove the parameter is rejected, because raw GitHub URLs don't follow renames, and every published POM that cites the current names would break.
+
+**Rejected: one shared URL (`ical4j/ical4j/master/LICENSE.txt`).** Simplest for the plugin, but it misstates the copyright line for three repos.
+
+**Rejected: renaming core's file to `LICENSE`.** It would repair links in satellite releases already published with `ical4j/master/LICENSE`, but break the link in every published core release (3.x and 4.x), because POMs on Central can't be changed.
 
 ## Risks / Trade-offs
 
