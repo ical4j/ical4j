@@ -253,6 +253,172 @@ class RecurRScaleSpec extends Specification {
         '12L'     | 'FORWARD'  | 1
     }
 
+    def 'a seed that SKIP or BYWEEKNO places in the period before it is the first occurrence and counted'() {
+        given: 'day 30 of Sha\'ban moved to 1 Ramadan, and the last week of 1440, which ends in 1441'
+        def seed = LocalDate.parse(start)
+        def recur = new Recur<LocalDate>(rule + ';COUNT=3')
+
+        expect:
+        recur.getDates(seed, seed, seed.plusYears(5))*.toString() == expected
+        recur.getNextDate(seed, seed.minusDays(1)) == seed
+        recur.getNextDate(seed, LocalDate.parse(expected[1])) == LocalDate.parse(expected[2])
+        recur.getNextDate(seed, LocalDate.parse(expected[2])) == null
+
+        where:
+        rule                                                      | start        | expected
+        'RSCALE=ISLAMIC;FREQ=MONTHLY;SKIP=FORWARD;BYMONTHDAY=30'  | '2025-03-01' | ['2025-03-01', '2025-03-30', '2025-04-28']
+        'RSCALE=ISLAMIC;FREQ=YEARLY;BYWEEKNO=-1;BYDAY=SA,SU'      | '2019-08-31' | ['2019-08-31', '2019-09-01', '2020-08-15']
+    }
+
+    @Timeout(10)
+    def 'INTERVAL=0 is every period, including the one before the seed'() {
+        expect:
+        dates('RSCALE=ISLAMIC;FREQ=MONTHLY;INTERVAL=0;SKIP=FORWARD;BYMONTHDAY=30', '2025-03-01', '2025-04-28')
+                *.toString() == ['2025-03-01', '2025-03-30', '2025-04-28']
+    }
+
+    def 'the period before the seed does not change the phase of INTERVAL'() {
+        expect: 'the month of the seed, then every second month'
+        dates('RSCALE=ISLAMIC;FREQ=MONTHLY;INTERVAL=2;SKIP=FORWARD;BYMONTHDAY=30', '2025-03-01', '2025-08-31')
+                *.toString() == ['2025-03-30', '2025-05-28', '2025-07-25']
+    }
+
+    @Timeout(60)
+    def 'time parts select the same as without RSCALE over a clock change: #rule from #start in #zone'() {
+        given:
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of(zone))
+        def end = seed.plusDays(4)
+        def expected = new Recur<ZonedDateTime>(rule).getDates(seed, seed, end)
+        def recur = new Recur<ZonedDateTime>("RSCALE=$rscale;$rule".toString())
+
+        expect:
+        !expected.empty
+        recur.getDates(seed, seed, end) == expected
+        recur.getNextDate(seed, seed.plusDays(1)) == expected.find { it > seed.plusDays(1) }
+
+        where:
+        [rscale, [zone, start], rule] << [
+                ['ISLAMIC', 'COPTIC'],
+                [['Australia/Lord_Howe', '2024-10-04T15:35'], ['Australia/Lord_Howe', '2010-04-01T15:40'],
+                 ['America/New_York', '2024-03-08T15:35'], ['America/New_York', '2024-11-01T15:35'],
+                 ['Africa/Cairo', '2024-04-24T15:35'], ['Africa/Cairo', '2024-10-30T15:35']],
+                ['FREQ=HOURLY;BYHOUR=15', 'FREQ=HOURLY;INTERVAL=5;BYHOUR=0,2,23', 'FREQ=MINUTELY;INTERVAL=7;BYHOUR=1,15',
+                 'FREQ=SECONDLY;INTERVAL=50;BYHOUR=2,15']
+        ].combinations()
+    }
+
+    def 'an hour after a clock change of 30 minutes is not missed'() {
+        given:
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of('Australia/Lord_Howe'))
+
+        expect:
+        new Recur<ZonedDateTime>('RSCALE=ISLAMIC;FREQ=HOURLY;BYHOUR=15').getDates(seed, seed, seed.plusDays(4))
+                *.toOffsetDateTime()*.toString().contains(expected)
+
+        where:
+        start              | expected
+        '2024-10-04T15:35' | '2024-10-06T15:05+11:00'
+        '2010-04-01T15:40' | '2010-04-04T15:10+10:30'
+    }
+
+    def 'an included day that a clock change goes back to is not missed'() {
+        given: 'a clock that goes back from 00:01 on Sunday to 23:01 on Saturday'
+        def seed = ZonedDateTime.of(2008, 11, 1, 23, 58, 0, 0, ZoneId.of('America/St_Johns'))
+
+        expect:
+        new Recur<ZonedDateTime>("RSCALE=ISLAMIC;FREQ=MINUTELY;BYDAY=SA$part".toString())
+                .getDates(seed, seed, seed.plusHours(3)).size() == 2 + 59
+
+        where:
+        part << ['', ';BYHOUR=23']
+    }
+
+    def 'a search includes a date earlier in the period than the time of the seed: #rule'() {
+        given:
+        def seed = LocalDateTime.parse('2025-01-01T09:10')
+        def recur = new Recur<LocalDateTime>(rule)
+
+        expect:
+        recur.getNextDate(seed, LocalDateTime.parse(start)) == LocalDateTime.parse(next)
+        recur.getDates(seed, LocalDateTime.parse(next), LocalDateTime.parse(next)) == [LocalDateTime.parse(next)]
+
+        where:
+        rule                                       | start              | next
+        'RSCALE=ISLAMIC;FREQ=DAILY;BYHOUR=9,17'    | '2025-01-10T12:00' | '2025-01-10T17:10'
+        'RSCALE=ISLAMIC;FREQ=HOURLY;BYMINUTE=0,50' | '2025-01-10T12:40' | '2025-01-10T12:50'
+        'RSCALE=ISLAMIC;FREQ=WEEKLY;BYDAY=SU'      | '2025-01-11T12:00' | '2025-01-12T09:10'
+    }
+
+    def 'a period past the range of the calendar ends the search: #rule'() {
+        given:
+        def seed = LocalDate.of(2025, 1, 1)
+        def recur = new Recur<LocalDate>("RSCALE=$rscale;$rule".toString())
+
+        expect: 'DTSTART, as without RSCALE'
+        recur.getDates(seed, seed, LocalDate.of(2030, 1, 1)) == [seed]
+        new Recur<LocalDate>(recur.toString() + ';COUNT=1').getDates(seed, seed, LocalDate.of(2030, 1, 1)) == [seed]
+        recur.getNextDate(seed, seed.minusDays(1)) == seed
+        recur.getNextDate(seed, LocalDate.of(999_000, 1, 1)) == null
+
+        where:
+        [rscale, rule] << [['ISLAMIC', 'ISLAMIC-CIVIL', 'ISLAMIC-TBLA', 'COPTIC'],
+                           ['FREQ=YEARLY;INTERVAL=1000000', 'FREQ=YEARLY;INTERVAL=2147483647',
+                            'FREQ=MONTHLY;INTERVAL=2147483647', 'FREQ=WEEKLY;INTERVAL=2147483647',
+                            'FREQ=DAILY;INTERVAL=2147483647;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12']].combinations()
+    }
+
+    def 'the number of periods without dates that are searched is configured and starts again after a date'() {
+        given: 'a rule with 11 months without dates between those with one'
+        System.setProperty(Recur.KEY_MAX_INCREMENT_COUNT, max)
+        def recur = new Recur<LocalDate>('RSCALE=ISLAMIC;FREQ=MONTHLY;BYMONTH=9;BYMONTHDAY=1')
+        def seed = LocalDate.of(2025, 3, 1)
+
+        expect:
+        recur.getDates(seed, seed, LocalDate.of(2028, 12, 31))*.toString() == expected
+
+        cleanup:
+        System.clearProperty(Recur.KEY_MAX_INCREMENT_COUNT)
+
+        where:
+        max  | expected
+        '10' | ['2025-03-01']
+        '11' | ['2025-03-01', '2026-02-18', '2027-02-08', '2028-01-28']
+    }
+
+    def 'the days of one period are limited'() {
+        given:
+        System.setProperty(Recur.KEY_MAX_CANDIDATES, '29')
+        def seed = LocalDate.of(2025, 1, 1)
+
+        when: 'every day of a month of 30 days'
+        new Recur<LocalDate>('RSCALE=ISLAMIC;FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,SA,SU').getDates(seed, seed,
+                seed.plusYears(1))
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('select days make 30 candidates')
+        e.message.contains(Recur.KEY_MAX_CANDIDATES)
+
+        cleanup:
+        System.clearProperty(Recur.KEY_MAX_CANDIDATES)
+    }
+
+    def 'a search ends if the thread is interrupted'() {
+        given:
+        def seed = LocalDate.of(2025, 1, 1)
+        Thread.currentThread().interrupt()
+
+        when:
+        new Recur<LocalDate>('RSCALE=ISLAMIC;FREQ=DAILY').getDates(seed, seed, seed.plusDays(2))
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains('interrupted')
+
+        cleanup:
+        Thread.interrupted()
+    }
+
     def 'BYMONTHDAY and BYYEARDAY limit sub-daily rules in the calendar of the rule'() {
         given:
         def seed = LocalDateTime.of(2025, 1, 1, 0, 0)
