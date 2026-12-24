@@ -31,8 +31,11 @@
  */
 package net.fortuna.ical4j.model;
 
+import net.fortuna.ical4j.transform.recurrence.Frequency;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
+import java.time.ZonedDateTime;
 import java.time.temporal.Temporal;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -50,6 +53,8 @@ import java.util.TreeSet;
  * @param <T> the temporal type of the seed
  */
 final class RScaleIterator<T extends Temporal> implements Iterator<T> {
+
+    private static final Duration REPEAT_WINDOW = Duration.ofDays(2);
 
     private final Recur<T> recur;
 
@@ -71,6 +76,13 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
     private @Nullable List<T> readAhead;
 
     private final Deque<T> candidates = new ArrayDeque<>();
+
+    /**
+     * The occurrences that a later period can repeat: after a clock change two periods can have the same local time,
+     * or a local time that the change skips. A change is at most a day, so older ones are removed, which leaves at
+     * most one for every second of {@link #REPEAT_WINDOW}.
+     */
+    private final TreeSet<T> repeatable = new TreeSet<>(TemporalComparator.INSTANCE);
 
     private boolean finished;
 
@@ -103,7 +115,7 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
                 finished = !readPeriod();
             } else if (isAfterEnd(candidate) || (recur.hasCount() && occurrences >= recur.getCount())) {
                 finished = true;
-            } else if (!TemporalAdapter.isBefore(candidate, seed)) {
+            } else if (!TemporalAdapter.isBefore(candidate, seed) && !isRepeated(candidate)) {
                 occurrences++;
                 next = candidate;
             }
@@ -119,6 +131,24 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
         final T result = next;
         next = null;
         return result;
+    }
+
+    /**
+     * Whether an occurrence was already returned. Only a zone has clock changes, and the periods of a SECONDLY rule are
+     * elapsed time that no part expands.
+     */
+    private boolean isRepeated(T date) {
+        if (!(date instanceof ZonedDateTime) || recur.getFrequency() == Frequency.SECONDLY) {
+            return false;
+        }
+        if (!repeatable.add(date)) {
+            return true;
+        }
+        final Temporal oldest = repeatable.last().minus(REPEAT_WINDOW);
+        while (TemporalAdapter.isBefore(repeatable.first(), oldest)) {
+            repeatable.pollFirst();
+        }
+        return false;
     }
 
     /**
