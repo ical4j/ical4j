@@ -417,7 +417,8 @@ final class RScalePeriods<T extends Temporal> {
 
     /**
      * Whether the zone of the seed has a day. A zone that changed sides of the date line skipped one, which is ignored
-     * (RFC 5545 section 3.3.10).
+     * (RFC 5545 section 3.3.10). The RFC says to ignore a local time that doesn't exist as well, but on a day that the
+     * zone has, such a time is kept to match rules without RSCALE: see {@link #atZone}.
      */
     private boolean isDayOfZone(T seed, long epochDay) {
         return epochDay(atStartOfDay(seed, epochDay)) == epochDay;
@@ -425,8 +426,8 @@ final class RScalePeriods<T extends Temporal> {
 
     /**
      * Applies the zone of the seed to the local times of {@link #getDates}, which are in UTC as that has every local
-     * time. A time that the zone skips is moved by the length of the clock change, and of a repeated time the first
-     * is used (RFC 5545 section 3.3.5).
+     * time. Of a repeated time the first is used (RFC 5545 section 3.3.5). A time that the zone skips is moved by the
+     * length of the clock change, as in rules without RSCALE, although RFC 5545 section 3.3.10 says to ignore it.
      */
     List<T> atZone(T seed, List<T> dates) {
         if (!(seed instanceof ZonedDateTime) || !hasDays(seed)) {
