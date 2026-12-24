@@ -78,9 +78,9 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
     private final Deque<T> candidates = new ArrayDeque<>();
 
     /**
-     * The occurrences that a later period can repeat: after a clock change two periods can have the same local time,
-     * or a local time that the change skips. A change is at most a day, so older ones are removed, which leaves at
-     * most one for every second of {@link #REPEAT_WINDOW}.
+     * The occurrences that a later period of an HOURLY or MINUTELY rule can repeat: after a clock goes back by part of
+     * an hour, BYMINUTE can select times from before the change. A change is at most a day, so older ones are removed,
+     * which leaves at most one for every second of {@link #REPEAT_WINDOW}.
      */
     private final TreeSet<T> repeatable = new TreeSet<>(TemporalComparator.INSTANCE);
 
@@ -134,11 +134,13 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
     }
 
     /**
-     * Whether an occurrence was already returned. Only a zone has clock changes, and the periods of a SECONDLY rule are
-     * elapsed time that no part expands.
+     * Whether an occurrence was already returned. Only a zone has clock changes. The periods of a SECONDLY rule are
+     * elapsed time that no part expands, and longer periods than an hour only share dates with the next one, which
+     * {@link #readPeriod()} merges.
      */
     private boolean isRepeated(T date) {
-        if (!(date instanceof ZonedDateTime) || recur.getFrequency() == Frequency.SECONDLY) {
+        if (!(date instanceof ZonedDateTime)
+                || (recur.getFrequency() != Frequency.HOURLY && recur.getFrequency() != Frequency.MINUTELY)) {
             return false;
         }
         if (!repeatable.add(date)) {
@@ -161,9 +163,9 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
         if (current == null) {
             return false;
         }
-        if (!current.isEmpty() && periods.isOverlapping()) {
-            // Dates that SKIP moved can be the same as those of the next period, or later than some of them, so
-            // hold back the ones that are not before the next period..
+        if (!current.isEmpty() && periods.isOverlapping(seed)) {
+            // Dates that SKIP or a clock change moved can be the same as those of the next period, or later than some
+            // of them, so hold back the ones that are not before the next period..
             List<T> following = readCandidates();
             if (following != null && !following.isEmpty()
                     && !TemporalAdapter.isBefore(current.get(current.size() - 1), following.get(0))) {

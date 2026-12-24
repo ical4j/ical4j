@@ -353,10 +353,11 @@ final class RScalePeriods<T extends Temporal> {
 
     /**
      * Whether a period can have a date that is not before the dates of the next period: SKIP can move the last days
-     * of one period to the first day of the next, or the other way round.
+     * of one period to the first day of the next, or the other way round, and so can a clock that goes forward at
+     * midnight with the last times of a day.
      */
-    boolean isOverlapping() {
-        return skip != Recur.Skip.OMIT && isAdjacent();
+    boolean isOverlapping(T seed) {
+        return (skip != Recur.Skip.OMIT && isAdjacent()) || (seed instanceof ZonedDateTime && hasDays(seed));
     }
 
     /**
