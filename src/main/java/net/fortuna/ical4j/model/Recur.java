@@ -316,6 +316,9 @@ public class Recur<T extends Temporal> implements Serializable {
     private static final List<Month> ALL_MONTHS = IntStream.rangeClosed(1, 12).mapToObj(Month::valueOf)
             .collect(Collectors.toUnmodifiableList());
 
+    private static final List<WeekDay> ALL_DAYS = List.of(WeekDay.MO, WeekDay.TU, WeekDay.WE, WeekDay.TH, WeekDay.FR,
+            WeekDay.SA, WeekDay.SU);
+
     private Frequency frequency;
 
     private @Nullable Skip skip;
@@ -355,6 +358,7 @@ public class Recur<T extends Temporal> implements Serializable {
 
     private transient @Nullable ByMonthRule<T> monthRule;
     private transient @Nullable ByWeekNoRule<T> weekNoRule;
+    private transient @Nullable ByDayRule<T> weekNoDaysRule;
     private transient @Nullable ByYearDayRule<T> yearDayRule;
     private transient @Nullable ByMonthRule<T> monthLimitRule;
     private transient @Nullable ByMonthDayRule<T> monthDayRule;
@@ -1020,6 +1024,9 @@ public class Recur<T extends Temporal> implements Serializable {
         if (weekNoRule != null) {
             checkExpansion(dates.size(), weekNoExpansion, "BYWEEKNO");
             dates = weekNoRule.apply(dates);
+            if (weekNoDaysRule != null) {
+                dates = weekNoDaysRule.apply(dates);
+            }
             // debugging..
             if (log.isDebugEnabled()) {
                 log.debug("Dates after BYWEEKNO processing: " + dates);
@@ -1213,8 +1220,16 @@ public class Recur<T extends Temporal> implements Serializable {
                 && monthList.stream().noneMatch(Month::isLeapMonth))) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
+        // In a YEARLY rule BYYEARDAY and BYWEEKNO already select days, so BYMONTHDAY limits those days instead of
+        // expanding each of them to other days of its month.
+        final boolean limitMonthDays = frequency == Frequency.YEARLY && !monthDayList.isEmpty()
+                && (!weekNoList.isEmpty() || !yearDayList.isEmpty());
         if (!monthDayList.isEmpty()) {
-            monthDayRule = new ByMonthDayRule<>(monthDayList, frequency, skip);
+            monthDayRule = new ByMonthDayRule<>(monthDayList, limitMonthDays ? Frequency.DAILY : frequency, skip);
+        }
+        if (limitMonthDays && yearDayList.isEmpty()) {
+            // BYWEEKNO gives one day of each week, but BYMONTHDAY may match any of them
+            weekNoDaysRule = new ByDayRule<>(ALL_DAYS, Frequency.WEEKLY, WeekDay.getDayOfWeek(weekStartDay));
         }
         if (!dayList.isEmpty()) {
             Frequency filterType = deriveFilterType();
@@ -1245,9 +1260,9 @@ public class Recur<T extends Temporal> implements Serializable {
         // expand or limit for each FREQ). A part that limits makes at most one.
         monthExpansion = monthRule == null || frequency != Frequency.YEARLY ? 1
                 : (monthList.isEmpty() ? ALL_MONTHS.size() : monthList.size());
-        weekNoExpansion = Math.max(1, weekNoList.size());
+        weekNoExpansion = Math.max(1L, weekNoList.size()) * (weekNoDaysRule == null ? 1 : ALL_DAYS.size());
         yearDayExpansion = frequency == Frequency.YEARLY ? Math.max(1, yearDayList.size()) : 1;
-        monthDayExpansion = frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY
+        monthDayExpansion = !limitMonthDays && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY)
                 ? Math.max(1, monthDayList.size()) : 1;
         if (dayList.isEmpty() || !monthDayList.isEmpty() || !yearDayList.isEmpty()
                 || !coarserThan(Frequency.DAILY)) {

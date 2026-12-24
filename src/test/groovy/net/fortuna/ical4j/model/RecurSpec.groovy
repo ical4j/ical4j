@@ -305,6 +305,36 @@ class RecurSpec extends Specification {
     }
 
     @Unroll
+    def 'verify BYMONTHDAY limits BYYEARDAY and BYWEEKNO: #rule'() {
+        setup: 'parse recurrence rule'
+        def recur = new Recur(rule)
+        def startDate = TemporalAdapter.parse('20260101').temporal
+        def endDate = TemporalAdapter.parse(end).temporal
+        def expectedDates = []
+        expected.each {
+            expectedDates << TemporalAdapter.parse(it).temporal
+        }
+
+        expect:
+        recur.getDates(startDate, endDate) == expectedDates
+
+        where:
+        rule                                                      | end        || expected
+        // day 60 is 1 March, or 29 February in a leap year
+        'FREQ=YEARLY;BYYEARDAY=60;BYMONTHDAY=1,30'                | '20291231' || ['20260301', '20270301', '20290301']
+        'FREQ=YEARLY;BYYEARDAY=60;BYMONTHDAY=-1'                  | '20291231' || ['20280229']
+        'FREQ=YEARLY;BYYEARDAY=1,-1;BYMONTHDAY=1,-1'              | '20271231' || ['20260101', '20261231', '20270101', '20271231']
+        'FREQ=YEARLY;BYYEARDAY=1,13,44;BYMONTHDAY=13;BYDAY=FR'    | '20271231' || ['20260213']
+        'FREQ=YEARLY;BYMONTH=1;BYYEARDAY=1,60;BYMONTHDAY=1'       | '20271231' || ['20260101', '20270101']
+        // week 20 is 11 to 17 May 2026, 17 to 23 May 2027 and 15 to 21 May 2028
+        'FREQ=YEARLY;BYWEEKNO=20;BYMONTHDAY=16'                   | '20281231' || ['20260516', '20280516']
+        'FREQ=YEARLY;BYWEEKNO=20;BYMONTHDAY=1,17'                 | '20281231' || ['20260517', '20270517', '20280517']
+        'FREQ=YEARLY;BYWEEKNO=20;BYMONTHDAY=16,17;BYDAY=SA,WE'    | '20281231' || ['20260516', '20280517']
+        // week 53 of 2026 ends on 3 January 2027
+        'FREQ=YEARLY;BYWEEKNO=53;BYMONTHDAY=1,31'                 | '20281231' || ['20261231', '20270101']
+    }
+
+    @Unroll
     def 'verify byyearday recurrence rules: #rule'() {
         setup: 'parse recurrence rule'
         def recur = new Recur("FREQ=YEARLY;BYYEARDAY=$rule")
