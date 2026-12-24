@@ -420,6 +420,9 @@ public class Recur<T extends Temporal> implements Serializable {
     private transient @Nullable BySecondRule<T> secondRule;
     private transient @Nullable BySetPosRule<T> setPosRule;
 
+    // selects the days instead of the rules above if RSCALE is a calendar that rules are calculated in..
+    private transient @Nullable RScalePeriods<T> rscalePeriods;
+
     /**
      * Default constructor.
      */
@@ -905,6 +908,13 @@ public class Recur<T extends Temporal> implements Serializable {
                                             int maxCount) {
         initRules();
         requireSupportedSeed(seed);
+        if (rscalePeriods != null) {
+            final Iterator<T> dates = new RScaleIterator<>(this, rscalePeriods, seed, periodStart, periodEnd);
+            final Stream<T> stream = StreamSupport.stream(Spliterators.spliteratorUnknownSize(dates,
+                            Spliterator.ORDERED | Spliterator.DISTINCT | Spliterator.NONNULL), false)
+                    .filter(date -> !TemporalAdapter.isBefore(date, periodStart));
+            return maxCount < 0 ? stream : stream.limit(maxCount);
+        }
         Spliterator<T> spliterator = new RecurDateSpliterator<>(this, seed, periodStart, periodEnd, maxCount);
         return StreamSupport.stream(spliterator, false);
     }
@@ -923,6 +933,17 @@ public class Recur<T extends Temporal> implements Serializable {
     public final @Nullable T getNextDate(final T seed, final T startDate) {
         initRules();
         requireSupportedSeed(seed);
+
+        if (rscalePeriods != null) {
+            final Iterator<T> dates = new RScaleIterator<>(this, rscalePeriods, seed, startDate, null);
+            while (dates.hasNext()) {
+                final T date = dates.next();
+                if (TemporalAdapter.isAfter(date, startDate)) {
+                    return date;
+                }
+            }
+            return null;
+        }
 
         T candidateSeed = seed;
         long incrementMultiplier = 1;
@@ -1081,6 +1102,18 @@ public class Recur<T extends Temporal> implements Serializable {
      * @return a List of Temporal of the same type as the seed date
      */
     List<T> getCandidates(final T rootSeed, final T date) {
+        if (rscalePeriods != null) {
+            final List<T> dates = rscalePeriods.getDates(rootSeed, date);
+            checkExpansion(1, dates.size(), "The parts that select days");
+            return applyTimeRules(rootSeed, dates);
+        }
+        return applyTimeRules(rootSeed, applyDayRules(rootSeed, date));
+    }
+
+    /**
+     * Applies the BY* rules that select days, in the ISO calendar.
+     */
+    private List<T> applyDayRules(final T rootSeed, final T date) {
         List<T> dates = new ArrayList<>();
         dates.add(date);
         if (monthRule != null) {
@@ -1145,7 +1178,14 @@ public class Recur<T extends Temporal> implements Serializable {
             ByDayRule<T> implicitRule = new ByDayRule<>(rootSeed, deriveFilterType(), WeekDay.getDayOfWeek(getWeekStartDay()));
             dates = implicitRule.apply(dates);
         }
+        return dates;
+    }
 
+    /**
+     * Applies the BY* rules that select times of day, and then BYSETPOS.
+     */
+    private List<T> applyTimeRules(final T rootSeed, final List<T> days) {
+        List<T> dates = days;
         if (hourRule != null) {
             checkExpansion(dates.size(), hourExpansion, "BYHOUR");
             dates = hourRule.apply(dates);
@@ -1206,7 +1246,7 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T extends Temporal> T withEarlierOffsetAtOverlap(final T candidate) {
+    static <T extends Temporal> T withEarlierOffsetAtOverlap(final T candidate) {
         if (candidate instanceof ZonedDateTime) {
             return (T) ((ZonedDateTime) candidate).withEarlierOffsetAtOverlap();
         }
@@ -1264,6 +1304,8 @@ public class Recur<T extends Temporal> implements Serializable {
         final List<Integer> minuteList = distinct(this.minuteList);
         final List<Integer> secondList = distinct(this.secondList);
         final List<Integer> setPosList = distinct(this.setPosList);
+        final RScaleCalendar rscaleCalendar = RScaleCalendar.of(rscale);
+        rscalePeriods = rscaleCalendar != null ? new RScalePeriods<>(this, rscaleCalendar) : null;
         // In a WEEKLY rule BYDAY expands to days of the week, which may fall in another month than the week's
         // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
         if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
@@ -1282,10 +1324,10 @@ public class Recur<T extends Temporal> implements Serializable {
         }
         // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
         // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
-        if ((frequency == Frequency.WEEKLY && !monthList.isEmpty())
+        if (rscaleCalendar == null && ((frequency == Frequency.WEEKLY && !monthList.isEmpty())
                 || (frequency == Frequency.YEARLY && !monthList.isEmpty()
                 && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
-                && monthList.stream().noneMatch(Month::isLeapMonth))) {
+                && monthList.stream().noneMatch(Month::isLeapMonth)))) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
         if (!monthDayList.isEmpty()) {

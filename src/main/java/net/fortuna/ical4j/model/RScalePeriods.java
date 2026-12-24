@@ -1,0 +1,466 @@
+/**
+ * Copyright (c) 2012, Ben Fortuna
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ *  o Redistributions of source code must retain the above copyright
+ * notice, this list of conditions and the following disclaimer.
+ *
+ *  o Redistributions in binary form must reproduce the above copyright
+ * notice, this list of conditions and the following disclaimer in the
+ * documentation and/or other materials provided with the distribution.
+ *
+ *  o Neither the name of Ben Fortuna nor the names of any other contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package net.fortuna.ical4j.model;
+
+import net.fortuna.ical4j.transform.recurrence.Frequency;
+import net.fortuna.ical4j.util.CompatibilityHints;
+import net.fortuna.ical4j.util.TimeZones;
+
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.temporal.ChronoField;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.Temporal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.LongPredicate;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
+
+/**
+ * The recurrence periods of a rule in the calendar of its RSCALE rule part (RFC 7529 section 4), and the days that
+ * the BYMONTH, BYWEEKNO, BYYEARDAY, BYMONTHDAY and BYDAY rule parts select in each of them. The rule parts for the
+ * time of day, and BYSETPOS, don't depend on the calendar and are applied by {@link Recur#getCandidates}.
+ *
+ * <p>Periods are numbered from zero, the period of the seed, and are INTERVAL apart. A period is represented by its
+ * first day in a MONTHLY or YEARLY rule, and otherwise by the seed plus the intervals before it.</p>
+ *
+ * @param <T> the temporal type of the seed
+ */
+final class RScalePeriods<T extends Temporal> {
+
+    /**
+     * The most days (or hours of a day) to look at for the next one that the rule doesn't exclude.
+     */
+    private static final int MAX_EXCLUDED = 1_000;
+
+    private final Recur<T> recur;
+
+    private final RScaleCalendar calendar;
+
+    private final Frequency frequency;
+
+    private final Recur.Skip skip;
+
+    /**
+     * The months of BYMONTH. A leap month, which these calendars don't have, is moved to the month before or after
+     * by SKIP, so this may include the month after the last.
+     */
+    private final Set<Integer> months;
+
+    private final Set<Integer> weekNos;
+
+    private final Set<Integer> yearDays;
+
+    private final Set<Integer> monthDays;
+
+    private final Set<WeekDay> weekDays;
+
+    private final Set<Integer> hours;
+
+    private final DayOfWeek weekStart;
+
+    RScalePeriods(Recur<T> recur, RScaleCalendar calendar) {
+        this.recur = recur;
+        this.calendar = calendar;
+        this.frequency = recur.getFrequency();
+        this.skip = recur.getSkip() != null ? recur.getSkip() : Recur.Skip.OMIT;
+        this.months = new TreeSet<>();
+        for (Month month : recur.getMonthList()) {
+            if (!month.isLeapMonth() || skip == Recur.Skip.BACKWARD) {
+                months.add(month.getMonthOfYear());
+            } else if (skip == Recur.Skip.FORWARD) {
+                months.add(month.getMonthOfYear() + 1);
+            }
+        }
+        this.weekNos = new HashSet<>(recur.getWeekNoList());
+        this.yearDays = new HashSet<>(recur.getYearDayList());
+        this.monthDays = new HashSet<>(recur.getMonthDayList());
+        this.weekDays = new HashSet<>(recur.getDayList());
+        this.hours = new HashSet<>(recur.getHourList());
+        // RFC5545 3.3.10: the default value of WKST is MO
+        final DayOfWeek wkst = WeekDay.getDayOfWeek(recur.getWeekStartDay());
+        this.weekStart = wkst != null ? wkst : DayOfWeek.MONDAY;
+    }
+
+    /**
+     * @param seed  the start date of the first instance of the recurrence
+     * @param index the number of the period
+     * @return the date representing the period
+     */
+    T getPeriod(T seed, long index) {
+        if (frequency != Frequency.MONTHLY && frequency != Frequency.YEARLY) {
+            return recur.increment(seed, index);
+        }
+        final RScaleCalendar.Date seedDate = calendar.dateOf(epochDay(seed));
+        final long step = Math.multiplyExact(index, (long) Math.max(recur.getInterval(), 1));
+        if (frequency == Frequency.YEARLY) {
+            return withEpochDay(seed, calendar.yearStart(Math.addExact(seedDate.year, step)));
+        }
+        final int monthsInYear = calendar.getMonthsInYear();
+        final long month = Math.addExact(seedDate.year * monthsInYear + seedDate.month - 1, step);
+        return withEpochDay(seed, calendar.monthStart(Math.floorDiv(month, (long) monthsInYear),
+                Math.floorMod(month, monthsInYear) + 1));
+    }
+
+    /**
+     * Finds the period to start a search from.
+     *
+     * @param seed the start date of the first instance of the recurrence
+     * @param from the start of the search
+     * @return the number of a period, before which no period has dates on or after the specified date
+     */
+    long getFirstPeriod(T seed, Temporal from) {
+        // the time from the start of a period to the last date it can have, or more: a month and a year can both
+        // reach the first day of the next one, and a year with a leap month after its last month a month further..
+        final Duration reach;
+        switch (frequency) {
+            case YEARLY: reach = Duration.ofDays(400); break;
+            case MONTHLY: reach = Duration.ofDays(33); break;
+            case WEEKLY: reach = Duration.ofDays(8); break;
+            case DAILY: reach = Duration.ofDays(2); break;
+            default: reach = Duration.of(1, recur.getCalIncField());
+        }
+        // a date is compared as the start of its day..
+        final Temporal start = from instanceof LocalDate ? ((LocalDate) from).atStartOfDay() : from;
+        return firstNotBefore(seed, 0, start.minus(reach));
+    }
+
+    /**
+     * Finds the period to continue from after a period without dates. The parts of a WEEKLY rule or one with a
+     * shorter period can exclude more periods in a row than are searched one at a time
+     * ({@link Recur#KEY_MAX_INCREMENT_COUNT}), such as the days of a DAILY rule that aren't in its months.
+     *
+     * @param seed   the start date of the first instance of the recurrence
+     * @param period the date representing the period
+     * @param index  the number of the period
+     * @return the number of a later period, before which no period has dates
+     */
+    long getNextPeriod(T seed, T period, long index) {
+        if (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY
+                || !period.isSupported(ChronoField.EPOCH_DAY)) {
+            return index + 1;
+        }
+        long day = epochDay(period);
+        if (frequency == Frequency.WEEKLY) {
+            day = nextIncludedDay(startOfWeek(day) + 7);
+            // the seed's day of the week can be up to six days after a day of the same week..
+            return firstNotBefore(seed, index + 1, withEpochDay(period, day - 6));
+        }
+        if (isIncludedDay(day)) {
+            if (frequency == Frequency.DAILY || isIncludedHour(period)) {
+                return index + 1;
+            }
+            Temporal hour = period.with(ChronoField.NANO_OF_DAY,
+                    Duration.ofHours(period.get(ChronoField.HOUR_OF_DAY)).toNanos());
+            for (int i = 0; i < MAX_EXCLUDED && !(isIncludedDay(epochDay(hour)) && isIncludedHour(hour)); i++) {
+                hour = hour.plus(1, ChronoUnit.HOURS);
+            }
+            return firstNotBefore(seed, index + 1, hour);
+        }
+        Temporal start = withEpochDay(period, nextIncludedDay(day + 1));
+        if (start.isSupported(ChronoField.NANO_OF_DAY)) {
+            start = Recur.withEarlierOffsetAtOverlap(start.with(ChronoField.NANO_OF_DAY, 0));
+        }
+        return firstNotBefore(seed, index + 1, start);
+    }
+
+    /**
+     * @return the first period from the specified one that is represented by the date or a later one
+     */
+    private long firstNotBefore(T seed, long index, Temporal date) {
+        if (!TemporalAdapter.isBefore(getPeriod(seed, index), date)) {
+            return index;
+        }
+        // search exponentially, then binary search between the last period before the date and the first after it..
+        long step = 1;
+        while (TemporalAdapter.isBefore(getPeriod(seed, index + step), date)) {
+            step *= 2;
+        }
+        long low = index + step / 2;
+        long high = index + step;
+        while (high - low > 1) {
+            final long mid = low + (high - low) / 2;
+            if (TemporalAdapter.isBefore(getPeriod(seed, mid), date)) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return high;
+    }
+
+    /**
+     * Whether a period can have a date that is not before the dates of the next period: SKIP can move the last days
+     * of one period to the first day of the next, or the other way round.
+     */
+    boolean isOverlapping() {
+        return skip != Recur.Skip.OMIT && recur.getInterval() <= 1
+                && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY);
+    }
+
+    /**
+     * Applies the rule parts that select days.
+     *
+     * @param seed   the start date of the first instance of the recurrence
+     * @param period the date representing the period
+     * @return the dates of the period in order, with the time of day of the seed
+     */
+    List<T> getDates(T seed, T period) {
+        if (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY || frequency == Frequency.WEEKLY) {
+            final long seedDay = epochDay(seed);
+            final long day = epochDay(period);
+            final LongStream days;
+            if (frequency == Frequency.WEEKLY) {
+                final long start = startOfWeek(day);
+                days = LongStream.range(start, start + 7).filter(d -> isInWeekDays(d, seedDay) && isIncludedDay(d));
+            } else {
+                final RScaleCalendar.Date date = calendar.dateOf(day);
+                days = frequency == Frequency.MONTHLY ? monthlyDays(date, seedDay) : yearlyDays(date.year, seedDay);
+            }
+            return days.sorted().distinct().mapToObj(d -> withEpochDay(seed, d)).collect(Collectors.toList());
+        }
+        // the calendar is not needed, so any temporal type is supported, without parts that limit the days..
+        if ((recur.getMonthList().isEmpty() && yearDays.isEmpty() && monthDays.isEmpty() && weekDays.isEmpty())
+                || isIncludedDay(epochDay(period))) {
+            return Collections.singletonList(period);
+        }
+        return Collections.emptyList();
+    }
+
+    private LongStream monthlyDays(RScaleCalendar.Date date, long seedDay) {
+        final long start = calendar.monthStart(date.year, date.month);
+        if (!isInMonths(start)) {
+            return LongStream.empty();
+        }
+        return monthDays(date.year, date.month, seedDay).filter(this::isInYearDays);
+    }
+
+    private LongStream yearlyDays(long year, long seedDay) {
+        final long start = calendar.yearStart(year);
+        final LongStream wholeYear = LongStream.range(start, start + calendar.lengthOfYear(year));
+        if (!weekNos.isEmpty()) {
+            final long firstWeek = firstWeek(year);
+            final int weeks = (int) (firstWeek(year + 1) - firstWeek) / 7;
+            return LongStream.range(firstWeek, firstWeek + weeks * 7L)
+                    .filter(d -> isSelected(weekNos, (int) (d - firstWeek) / 7 + 1, weeks))
+                    // BYYEARDAY and BYMONTHDAY select the days of the week if there is no BYDAY..
+                    .filter(d -> (weekDays.isEmpty() && !(yearDays.isEmpty() && monthDays.isEmpty()))
+                            || isInWeekDays(d, seedDay))
+                    .filter(d -> isInMonths(d) && isInYearDays(d) && isInMonthDays(d));
+        }
+        if (!yearDays.isEmpty()) {
+            final LongPredicate byDay = recur.getMonthList().isEmpty() ? this::isWeekDayOfYear : this::isWeekDayOfMonth;
+            return wholeYear.filter(d -> isInYearDays(d) && isInMonths(d) && isInMonthDays(d)).filter(byDay);
+        }
+        if (!recur.getMonthList().isEmpty()) {
+            return months.stream().flatMapToLong(month -> month > calendar.getMonthsInYear()
+                    ? monthDays(year + 1, 1, seedDay) : monthDays(year, month, seedDay));
+        }
+        if (!monthDays.isEmpty()) {
+            // BYMONTHDAY expands to days of every month of the year (RFC 5545 section 3.3.10)..
+            return LongStream.rangeClosed(1, calendar.getMonthsInYear())
+                    .flatMap(month -> monthDays.stream().flatMapToLong(d -> resolve(year, (int) month, d)))
+                    .filter(this::isWeekDayOfYear);
+        }
+        if (!weekDays.isEmpty()) {
+            return wholeYear.filter(this::isWeekDayOfYear);
+        }
+        final RScaleCalendar.Date seedDate = calendar.dateOf(seedDay);
+        return resolve(year, seedDate.month, seedDate.day);
+    }
+
+    /**
+     * The days that BYMONTHDAY and BYDAY select in a month, or the day of the seed without them.
+     */
+    private LongStream monthDays(long year, int month, long seedDay) {
+        if (monthDays.isEmpty() && weekDays.isEmpty()) {
+            return resolve(year, month, calendar.dateOf(seedDay).day);
+        }
+        if (monthDays.isEmpty()) {
+            final long start = calendar.monthStart(year, month);
+            return LongStream.range(start, start + calendar.lengthOfMonth(year, month)).filter(this::isWeekDayOfMonth);
+        }
+        return monthDays.stream().flatMapToLong(d -> resolve(year, month, d)).filter(this::isWeekDayOfMonth);
+    }
+
+    /**
+     * A day of a month. If the month doesn't have the day, SKIP omits it or moves it to the nearest day before or
+     * after it that exists (RFC 7529 section 4.1).
+     */
+    private LongStream resolve(long year, int month, int day) {
+        final long start = calendar.monthStart(year, month);
+        final int length = calendar.lengthOfMonth(year, month);
+        final int dayOfMonth = day > 0 ? day : length + day + 1;
+        if (dayOfMonth >= 1 && dayOfMonth <= length) {
+            return LongStream.of(start + dayOfMonth - 1);
+        }
+        switch (skip) {
+            case BACKWARD: return LongStream.of(dayOfMonth < 1 ? start - 1 : start + length - 1);
+            case FORWARD: return LongStream.of(dayOfMonth < 1 ? start : start + length);
+            default: return LongStream.empty();
+        }
+    }
+
+    /**
+     * The first day of week number one, the first week with at least four days in the year (RFC 5545 section 3.3.10).
+     */
+    private long firstWeek(long year) {
+        return startOfWeek(calendar.yearStart(year) + 3);
+    }
+
+    private long startOfWeek(long epochDay) {
+        return epochDay - Math.floorMod(dayOfWeek(epochDay).getValue() - weekStart.getValue(), 7);
+    }
+
+    private long nextIncludedDay(long epochDay) {
+        long day = epochDay;
+        for (int i = 0; i < MAX_EXCLUDED && !isIncludedDay(day); i++) {
+            if (isInMonths(day)) {
+                day++;
+            } else {
+                final RScaleCalendar.Date date = calendar.dateOf(day);
+                day += calendar.lengthOfMonth(date.year, date.month) - date.day + 1;
+            }
+        }
+        return day;
+    }
+
+    /**
+     * Whether a day meets the parts that limit a rule with periods shorter than a month.
+     */
+    private boolean isIncludedDay(long epochDay) {
+        return isInMonths(epochDay) && isInMonthDays(epochDay) && isInYearDays(epochDay)
+                && (frequency == Frequency.WEEKLY || isWeekDayOfMonth(epochDay));
+    }
+
+    private boolean isIncludedHour(Temporal date) {
+        return hours.isEmpty() || hours.contains(date.get(ChronoField.HOUR_OF_DAY));
+    }
+
+    private boolean isInMonths(long epochDay) {
+        if (recur.getMonthList().isEmpty()) {
+            return true;
+        }
+        final int month = calendar.dateOf(epochDay).month;
+        return months.contains(month) || (month == 1 && months.contains(calendar.getMonthsInYear() + 1));
+    }
+
+    private boolean isInMonthDays(long epochDay) {
+        if (monthDays.isEmpty()) {
+            return true;
+        }
+        final RScaleCalendar.Date date = calendar.dateOf(epochDay);
+        return isSelected(monthDays, date.day, calendar.lengthOfMonth(date.year, date.month));
+    }
+
+    private boolean isInYearDays(long epochDay) {
+        if (yearDays.isEmpty()) {
+            return true;
+        }
+        final long year = calendar.dateOf(epochDay).year;
+        return isSelected(yearDays, (int) (epochDay - calendar.yearStart(year)) + 1, calendar.lengthOfYear(year));
+    }
+
+    /**
+     * Whether a day of a week is one of BYDAY, or the day of the seed without BYDAY.
+     */
+    private boolean isInWeekDays(long epochDay, long seedDay) {
+        final DayOfWeek dayOfWeek = dayOfWeek(epochDay);
+        if (weekDays.isEmpty()) {
+            return dayOfWeek == dayOfWeek(seedDay);
+        }
+        return weekDays.stream().anyMatch(day -> WeekDay.getDayOfWeek(day) == dayOfWeek);
+    }
+
+    private boolean isWeekDayOfMonth(long epochDay) {
+        if (weekDays.isEmpty()) {
+            return true;
+        }
+        final RScaleCalendar.Date date = calendar.dateOf(epochDay);
+        return isWeekDay(epochDay, date.day, calendar.lengthOfMonth(date.year, date.month));
+    }
+
+    private boolean isWeekDayOfYear(long epochDay) {
+        if (weekDays.isEmpty()) {
+            return true;
+        }
+        final long year = calendar.dateOf(epochDay).year;
+        return isWeekDay(epochDay, (int) (epochDay - calendar.yearStart(year)) + 1, calendar.lengthOfYear(year));
+    }
+
+    /**
+     * Whether a day is one of BYDAY, with offsets that count within the month or year it has the position in.
+     */
+    private boolean isWeekDay(long epochDay, int position, int length) {
+        final DayOfWeek dayOfWeek = dayOfWeek(epochDay);
+        final int offset = (position - 1) / 7 + 1;
+        final int offsetFromEnd = -((length - position) / 7 + 1);
+        return weekDays.stream().filter(day -> WeekDay.getDayOfWeek(day) == dayOfWeek).mapToInt(WeekDay::getOffset)
+                .anyMatch(value -> value == 0 || value == offset || value == offsetFromEnd);
+    }
+
+    /**
+     * Whether a position from 1 to the length is one of the values, which count from the end if negative.
+     */
+    private static boolean isSelected(Set<Integer> values, int position, int length) {
+        return values.contains(position) || values.contains(position - length - 1);
+    }
+
+    private static DayOfWeek dayOfWeek(long epochDay) {
+        // the epoch, 1970-01-01, is a Thursday..
+        return DayOfWeek.THURSDAY.plus(epochDay % 7);
+    }
+
+    /**
+     * The local date of a temporal. As in the Gregorian rules, a type without one (such as Instant) is only
+     * supported with relaxed validation, in the default time zone.
+     */
+    private static long epochDay(Temporal date) {
+        if (date.isSupported(ChronoField.EPOCH_DAY)) {
+            return date.getLong(ChronoField.EPOCH_DAY);
+        } else if (CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION)) {
+            return TemporalAdapter.toLocalTime(date, TimeZones.getDefault().toZoneId()).toLocalDate().toEpochDay();
+        }
+        throw new IllegalArgumentException("Invalid temporal type for this rule");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <D extends Temporal> D withEpochDay(D date, long epochDay) {
+        return (D) date.with(ChronoField.EPOCH_DAY, epochDay);
+    }
+}
