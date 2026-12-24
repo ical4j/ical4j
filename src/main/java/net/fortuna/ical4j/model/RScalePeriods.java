@@ -53,7 +53,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.LongPredicate;
-import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
 /**
@@ -68,7 +67,7 @@ import java.util.stream.LongStream;
  * <p>Periods are numbered from zero, the period of the seed, and are INTERVAL apart. The weeks of BYWEEKNO belong to
  * week-based years, so with it the period of the seed is its week-based year. The period before the seed's, number
  * -1, can have dates on or after the seed (see {@link #getFirstPeriod()}). A period is represented by its
- * first day in a MONTHLY or YEARLY rule, and otherwise by the seed plus the intervals before it.</p>
+ * first day in a WEEKLY, MONTHLY or YEARLY rule, and otherwise by the seed plus the intervals before it.</p>
  *
  * @param <T> the temporal type of the seed
  */
@@ -134,7 +133,7 @@ final class RScalePeriods<T extends Temporal> {
      * @return the date representing the period, or null if it is past the years that rules are calculated in
      */
     @Nullable T getPeriod(T seed, long index) {
-        if (frequency != Frequency.MONTHLY && frequency != Frequency.YEARLY) {
+        if (frequency != Frequency.WEEKLY && frequency != Frequency.MONTHLY && frequency != Frequency.YEARLY) {
             final T period;
             try {
                 period = recur.increment(seed, index);
@@ -149,8 +148,13 @@ final class RScalePeriods<T extends Temporal> {
         if (!RScaleCalendar.isDayInRange(seedDay)) {
             return null;
         }
-        final RScaleCalendar.Date seedDate = calendar.dateOf(seedDay);
         final long step = index * Math.max(recur.getInterval(), 1);
+        if (frequency == Frequency.WEEKLY) {
+            // not the day of the seed: the zone may not have it, and the day after can be in another week..
+            final long week = startOfWeek(seedDay) + 7 * step;
+            return RScaleCalendar.isDayInRange(week) ? withEpochDay(seed, week) : null;
+        }
+        final RScaleCalendar.Date seedDate = calendar.dateOf(seedDay);
         final int monthsInYear = calendar.getMonthsInYear();
         final long year;
         int month = 1;
@@ -167,6 +171,11 @@ final class RScalePeriods<T extends Temporal> {
     /**
      * The first period that can have dates on or after the seed. That is the period before the seed's if the two are
      * adjacent, as SKIP=FORWARD moves the last days of a month to the first day of the next.
+     *
+     * <p>With INTERVAL above 1 the period before is further away. A seed that SKIP moved into its month then isn't an
+     * occurrence, as the intervals count from the month or year that DTSTART is in (RFC 7529 section 3), and the rule
+     * doesn't say that the seed was moved. A week is different: every day is in exactly one week-based year, so with
+     * BYWEEKNO that year is the period of the seed, even if it is not the calendar year of the seed.</p>
      *
      * @return the number of a period, -1 or 0
      */
@@ -215,7 +224,7 @@ final class RScalePeriods<T extends Temporal> {
         long day = epochDay(period);
         if (frequency == Frequency.WEEKLY) {
             day = nextIncludedDay(startOfWeek(day) + 7);
-            // the seed's day of the week can be up to six days after a day of the same week..
+            // the first day of the week can be up to six days before the included one..
             return firstNotBefore(seed, index + 1, withEpochDay(period, day - 6));
         }
         if (isIncludedDay(day)) {
@@ -336,7 +345,15 @@ final class RScalePeriods<T extends Temporal> {
                 final RScaleCalendar.Date date = calendar.dateOf(day);
                 days = frequency == Frequency.MONTHLY ? monthlyDays(date, seedDay) : yearlyDays(date.year, seedDay);
             }
-            return days.sorted().distinct().mapToObj(d -> withEpochDay(seed, d)).collect(Collectors.toList());
+            final List<T> dates = new ArrayList<>();
+            days.sorted().distinct().forEach(d -> {
+                final T date = withEpochDay(seed, d);
+                // a zone that changed sides of the date line has no such day, which is ignored (RFC 5545 section 3.3.10)
+                if (epochDay(date) == d) {
+                    dates.add(date);
+                }
+            });
+            return dates;
         }
         // the calendar is not needed, so any temporal type is supported, without parts that limit the days..
         if ((recur.getMonthList().isEmpty() && yearDays.isEmpty() && monthDays.isEmpty() && weekDays.isEmpty())
