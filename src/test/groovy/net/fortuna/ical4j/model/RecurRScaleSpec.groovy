@@ -152,6 +152,18 @@ class RecurRScaleSpec extends Specification {
         'COPTIC'           | Recur.RScale.COPTIC
     }
 
+    def 'the deprecated name ISLAMICC is read as ISLAMIC-CIVIL'() {
+        given:
+        def recur = new Recur<LocalDate>("FREQ=YEARLY;BYMONTH=9;RSCALE=$rscale".toString())
+
+        expect:
+        recur == new Recur<LocalDate>('RSCALE=ISLAMIC-CIVIL;FREQ=YEARLY;BYMONTH=9')
+        recur.toString() == 'RSCALE=ISLAMIC-CIVIL;FREQ=YEARLY;BYMONTH=9'
+
+        where:
+        rscale << ['ISLAMICC', 'islamicc']
+    }
+
     def 'an RSCALE value with an underscore or an unknown one is rejected'() {
         when:
         new Recur<LocalDate>("RSCALE=$rscale;FREQ=YEARLY".toString())
@@ -174,6 +186,15 @@ class RecurRScaleSpec extends Specification {
 
         then:
         thrown(IllegalArgumentException)
+    }
+
+    def 'an RSCALE that rules are not calculated in does not apply to the parts before it'() {
+        when:
+        new Recur<LocalDate>('FREQ=YEARLY;BYMONTH=13;RSCALE=ETHIOPIC')
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.startsWith('Value not in range [1 - 12]')
     }
 
     def 'Umm al-Qura is followed by the civil calendar without a gap'() {
@@ -213,6 +234,18 @@ class RecurRScaleSpec extends Specification {
         'RSCALE=COPTIC;FREQ=SECONDLY;BYMONTH=13;BYHOUR=9'             | '2025-09-06T09:00'
         'RSCALE=ISLAMIC;FREQ=MINUTELY;BYMONTH=9;BYMONTHDAY=2'         | '2025-03-02T00:00'
         'RSCALE=ISLAMIC;FREQ=MINUTELY;BYMONTH=9;BYDAY=FR;BYHOUR=18'   | '2025-03-07T18:00'
+    }
+
+    def 'a leap month that SKIP moves to the first month limits a weekly rule to it'() {
+        expect:
+        dates('RSCALE=ISLAMIC;FREQ=WEEKLY;BYMONTH=12L;SKIP=FORWARD;BYDAY=FR', '2025-06-27', '2025-08-01')*.toString() ==
+                ['2025-06-27', '2025-07-04', '2025-07-11', '2025-07-18', '2025-07-25']
+    }
+
+    def 'BYMONTHDAY selects the days of BYWEEKNO without BYDAY'() {
+        expect: 'the third day of the years that start on 26 June 2025, 16 June 2026 and 6 June 2027'
+        dates('RSCALE=ISLAMIC;FREQ=YEARLY;BYWEEKNO=1;BYMONTHDAY=3', '2024-07-10', '2027-08-01')*.toString() ==
+                ['2025-06-28', '2026-06-18', '2027-06-08']
     }
 
     def 'a sparse rule keeps the phase of INTERVAL'() {
@@ -321,6 +354,62 @@ class RecurRScaleSpec extends Specification {
         '2010-04-01T15:40' | '2010-04-04T15:10+10:30'
     }
 
+    def 'an included hour that a clock change goes back to is not missed'() {
+        given: 'a clock that goes back from 00:01 on Sunday to 23:01 on Saturday'
+        def seed = ZonedDateTime.of(2008, 11, 1, 23, 58, 0, 0, ZoneId.of('America/St_Johns'))
+
+        expect:
+        new Recur<ZonedDateTime>('RSCALE=ISLAMIC;FREQ=MINUTELY;BYHOUR=23;BYMINUTE=2,58')
+                .getDates(seed, seed, seed.plusHours(3))*.toOffsetDateTime()*.toString() ==
+                ['2008-11-01T23:58-02:30', '2008-11-01T23:02-03:30', '2008-11-01T23:58-03:30']
+    }
+
+    def 'a date that a clock change repeats is returned and counted once: #rule in #zone'() {
+        given:
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of(zone))
+        def end = seed.plusYears(1)
+        def recur = new Recur<ZonedDateTime>("RSCALE=ISLAMIC;$rule;COUNT=$count".toString())
+        def found = recur.getDates(seed, seed, end)
+
+        expect:
+        found.size() == count
+        found.toSet().size() == count
+        found.last().toLocalDateTime().toString() == last
+        found == new Recur<ZonedDateTime>("$rule;COUNT=$count".toString()).getDates(seed, seed, end)
+
+        and: 'also without COUNT'
+        new Recur<ZonedDateTime>("RSCALE=ISLAMIC;$rule".toString()).getDates(seed, seed, found.last()) == found
+
+        where:
+        rule                        | count | start              | zone                  | last
+        'FREQ=DAILY'                | 5     | '2011-12-28T09:00' | 'Pacific/Apia'        | '2012-01-02T09:00'
+        'FREQ=DAILY;BYDAY=SA'       | 3     | '2011-12-24T09:00' | 'Pacific/Apia'        | '2012-01-07T09:00'
+        'FREQ=HOURLY;BYMINUTE=0,30' | 8     | '2024-04-07T00:15' | 'Australia/Lord_Howe' | '2024-04-07T03:30'
+        'FREQ=HOURLY;BYMINUTE=15'   | 4     | '2007-12-09T01:15' | 'America/Caracas'     | '2007-12-09T04:15'
+        'FREQ=WEEKLY;BYDAY=FR'      | 4     | '2011-12-16T09:00' | 'Pacific/Apia'        | '2012-01-13T09:00'
+    }
+
+    def 'a day that a zone skips is ignored: #rule'() {
+        given: 'a zone without Friday 30 December 2011, 5 Safar 1433'
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of('Pacific/Apia'))
+
+        expect:
+        new Recur<ZonedDateTime>("RSCALE=ISLAMIC;$rule".toString()).getDates(seed, seed, seed.plusYears(5))
+                *.toLocalDate()*.toString().take(3) == expected
+
+        and: 'the day is an occurrence in another zone'
+        dates("RSCALE=ISLAMIC;$rule", start.substring(0, 10), '2012-01-31').contains(LocalDate.of(2011, 12, 30))
+
+        where:
+        rule                                 | start              | expected
+        'FREQ=WEEKLY;BYDAY=FR'               | '2011-12-23T09:00' | ['2011-12-23', '2012-01-06', '2012-01-13']
+        'FREQ=WEEKLY;WKST=SA;BYDAY=MO,FR'    | '2011-12-23T09:00' | ['2011-12-23', '2011-12-26', '2012-01-02']
+        'FREQ=MONTHLY;BYDAY=FR'              | '2011-12-23T09:00' | ['2011-12-23', '2012-01-06', '2012-01-13']
+        'FREQ=MONTHLY;BYMONTHDAY=4,5,7'      | '2011-12-28T09:00' | ['2011-12-29', '2012-01-01', '2012-01-27']
+        'FREQ=YEARLY;BYYEARDAY=34,35,37'     | '2011-12-28T09:00' | ['2011-12-29', '2012-01-01', '2012-12-18']
+        'FREQ=YEARLY;BYWEEKNO=5;BYDAY=TH,FR' | '2011-12-28T09:00' | ['2011-12-29', '2012-12-13', '2012-12-14']
+    }
+
     def 'an included day that a clock change goes back to is not missed'() {
         given: 'a clock that goes back from 00:01 on Sunday to 23:01 on Saturday'
         def seed = ZonedDateTime.of(2008, 11, 1, 23, 58, 0, 0, ZoneId.of('America/St_Johns'))
@@ -343,10 +432,12 @@ class RecurRScaleSpec extends Specification {
         recur.getDates(seed, LocalDateTime.parse(next), LocalDateTime.parse(next)) == [LocalDateTime.parse(next)]
 
         where:
-        rule                                       | start              | next
-        'RSCALE=ISLAMIC;FREQ=DAILY;BYHOUR=9,17'    | '2025-01-10T12:00' | '2025-01-10T17:10'
-        'RSCALE=ISLAMIC;FREQ=HOURLY;BYMINUTE=0,50' | '2025-01-10T12:40' | '2025-01-10T12:50'
-        'RSCALE=ISLAMIC;FREQ=WEEKLY;BYDAY=SU'      | '2025-01-11T12:00' | '2025-01-12T09:10'
+        rule                                                                 | start              | next
+        'RSCALE=ISLAMIC;FREQ=DAILY;BYHOUR=9,17'                              | '2025-01-10T12:00' | '2025-01-10T17:10'
+        'RSCALE=ISLAMIC;FREQ=HOURLY;BYMINUTE=0,50'                           | '2025-01-10T12:40' | '2025-01-10T12:50'
+        'RSCALE=ISLAMIC;FREQ=WEEKLY;BYDAY=SU'                                | '2025-01-11T12:00' | '2025-01-12T09:10'
+        'RSCALE=ISLAMIC;FREQ=WEEKLY;BYDAY=SU;BYHOUR=9,17'                    | '2025-01-19T12:00' | '2025-01-19T17:10'
+        'RSCALE=ISLAMIC;FREQ=MONTHLY;BYMONTHDAY=30;SKIP=FORWARD;BYHOUR=9,17' | '2025-03-01T12:00' | '2025-03-01T17:10'
     }
 
     def 'a period past the range of the calendar ends the search: #rule'() {
