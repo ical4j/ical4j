@@ -227,6 +227,28 @@ class RecurSpec extends Specification {
     }
 
     @Unroll
+    def 'verify byweekno recurrence rules limited by bymonth: #rule'() {
+        setup: 'parse recurrence rule'
+        def recur = new Recur(rule)
+        def startDate = TemporalAdapter.parse(start).temporal
+        def endDate = TemporalAdapter.parse(end).temporal
+        def expectedDates = []
+        expected.each {
+            expectedDates << TemporalAdapter.parse(it).temporal
+        }
+
+        expect: 'each year gives its own week, once'
+        recur.getDates(startDate, endDate) == expectedDates
+
+        where:
+        rule                                               | start      | end        || expected
+        'FREQ=YEARLY;BYMONTH=12;BYWEEKNO=-1;BYDAY=MO'      | '20070702' | '20101231' || ['20071224', '20081222', '20091228', '20101227']
+        'FREQ=YEARLY;BYMONTH=9,10,12;BYWEEKNO=-1;BYDAY=MO' | '20070702' | '20101231' || ['20071224', '20081222', '20091228', '20101227']
+        // the Monday of week 1 is in December when week 1 starts before the year does
+        'FREQ=YEARLY;BYMONTH=1,12;BYWEEKNO=1;BYDAY=MO'     | '20070702' | '20121231' || ['20071231', '20081229', '20100104', '20110103', '20120102', '20121231']
+    }
+
+    @Unroll
     def 'verify monthly bymonthday recurrence rules: #rule #year'() {
         setup: 'parse recurrence rule'
         def recur = new Recur("FREQ=MONTHLY;BYMONTHDAY=$rule")
