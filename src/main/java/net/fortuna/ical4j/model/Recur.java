@@ -1104,7 +1104,11 @@ public class Recur<T extends Temporal> implements Serializable {
     List<T> getCandidates(final T rootSeed, final T date) {
         if (rscalePeriods != null) {
             final List<T> dates = rscalePeriods.getDates(rootSeed, date);
-            checkExpansion(1, dates.size(), "The parts that select days");
+            if (maxCandidates > 0 && dates.size() > maxCandidates) {
+                throw new IllegalArgumentException(String.format(
+                        "The rule parts that select days make %d candidates in one period, more than the maximum of "
+                                + "%d (%s)", dates.size(), maxCandidates, KEY_MAX_CANDIDATES));
+            }
             return applyTimeRules(rootSeed, dates);
         }
         return applyTimeRules(rootSeed, applyDayRules(rootSeed, date));
