@@ -201,6 +201,7 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
             return dates;
         }
         emptyPeriods++;
+        // later periods don't have dates before the one representing this period..
         if (isAfterEnd(period)) {
             return null;
         }

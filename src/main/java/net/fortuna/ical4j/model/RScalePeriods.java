@@ -137,8 +137,9 @@ final class RScalePeriods<T extends Temporal> {
     }
 
     /**
-     * The date representing a period, to compare it with other dates: the seed plus the intervals before it, or in a
-     * WEEKLY, MONTHLY or YEARLY rule the first day of the period. A zone can move it, so it doesn't tell the day.
+     * The date representing a period, to compare it with other dates: the start of its first day in a DAILY, WEEKLY,
+     * MONTHLY or YEARLY rule, and otherwise the seed plus the intervals before it. The start of a day that the zone
+     * skips is that of the next day. No later period has a date before it.
      *
      * @param seed  the start date of the first instance of the recurrence
      * @param index the number of the period
@@ -147,7 +148,7 @@ final class RScalePeriods<T extends Temporal> {
     @Nullable T getPeriod(T seed, long index) {
         if (hasDays(seed)) {
             final OptionalLong day = getFirstDay(seed, index);
-            return day.isPresent() ? withEpochDay(seed, day.getAsLong()) : null;
+            return day.isPresent() ? atStartOfDay(seed, day.getAsLong()) : null;
         }
         final T period;
         try {
@@ -299,10 +300,9 @@ final class RScalePeriods<T extends Temporal> {
      */
     private Temporal startOfDay(Temporal date, long epochDay) {
         if (!(date instanceof ZonedDateTime)) {
-            final Temporal day = withEpochDay(date, epochDay);
-            return day.isSupported(ChronoField.NANO_OF_DAY) ? day.with(ChronoField.NANO_OF_DAY, 0) : day;
+            return atStartOfDay(date, epochDay);
         }
-        final ZonedDateTime start = LocalDate.ofEpochDay(epochDay).atStartOfDay(((ZonedDateTime) date).getZone());
+        final ZonedDateTime start = atStartOfDay((ZonedDateTime) date, epochDay);
         ZonedDateTime from = (ZonedDateTime) date;
         ZoneOffsetTransition change = nextClockChange(from);
         while (change != null && change.getInstant().isBefore(start.toInstant())) {
@@ -313,6 +313,18 @@ final class RScalePeriods<T extends Temporal> {
             change = nextClockChange(from);
         }
         return start;
+    }
+
+    /**
+     * The first time of a day in the zone of a date, which is on a later day if the zone skips the day.
+     */
+    @SuppressWarnings("unchecked")
+    private static <D extends Temporal> D atStartOfDay(D date, long epochDay) {
+        if (date instanceof ZonedDateTime) {
+            return (D) LocalDate.ofEpochDay(epochDay).atStartOfDay(((ZonedDateTime) date).getZone());
+        }
+        final D day = withEpochDay(date, epochDay);
+        return day.isSupported(ChronoField.NANO_OF_DAY) ? (D) day.with(ChronoField.NANO_OF_DAY, 0) : day;
     }
 
     private static @Nullable ZoneOffsetTransition nextClockChange(Temporal date) {
@@ -408,8 +420,7 @@ final class RScalePeriods<T extends Temporal> {
      * (RFC 5545 section 3.3.10).
      */
     private boolean isDayOfZone(T seed, long epochDay) {
-        return !(seed instanceof ZonedDateTime) || LocalDate.ofEpochDay(epochDay)
-                .atStartOfDay(((ZonedDateTime) seed).getZone()).getLong(ChronoField.EPOCH_DAY) == epochDay;
+        return epochDay(atStartOfDay(seed, epochDay)) == epochDay;
     }
 
     /**
