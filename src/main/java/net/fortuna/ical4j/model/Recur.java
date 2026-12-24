@@ -1246,7 +1246,7 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     @SuppressWarnings("unchecked")
-    static <T extends Temporal> T withEarlierOffsetAtOverlap(final T candidate) {
+    private static <T extends Temporal> T withEarlierOffsetAtOverlap(final T candidate) {
         if (candidate instanceof ZonedDateTime) {
             return (T) ((ZonedDateTime) candidate).withEarlierOffsetAtOverlap();
         }

@@ -34,13 +34,17 @@ package net.fortuna.ical4j.model;
 import net.fortuna.ical4j.transform.recurrence.Frequency;
 import net.fortuna.ical4j.util.CompatibilityHints;
 import net.fortuna.ical4j.util.TimeZones;
+import org.jspecify.annotations.Nullable;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
+import java.time.zone.ZoneOffsetTransition;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -185,18 +189,52 @@ final class RScalePeriods<T extends Temporal> {
             if (frequency == Frequency.DAILY || isIncludedHour(period)) {
                 return index + 1;
             }
-            Temporal hour = period.with(ChronoField.NANO_OF_DAY,
-                    Duration.ofHours(period.get(ChronoField.HOUR_OF_DAY)).toNanos());
+            Temporal hour = period;
             for (int i = 0; i < MAX_EXCLUDED && !(isIncludedDay(epochDay(hour)) && isIncludedHour(hour)); i++) {
-                hour = hour.plus(1, ChronoUnit.HOURS);
+                hour = nextHour(hour);
             }
             return firstNotBefore(seed, index + 1, hour);
         }
-        Temporal start = withEpochDay(period, nextIncludedDay(day + 1));
-        if (start.isSupported(ChronoField.NANO_OF_DAY)) {
-            start = Recur.withEarlierOffsetAtOverlap(start.with(ChronoField.NANO_OF_DAY, 0));
+        return firstNotBefore(seed, index + 1, startOfDay(period, nextIncludedDay(day + 1)));
+    }
+
+    /**
+     * The start of the next hour of the local time, or the clock change before it. A clock can change by part of an
+     * hour, so the hours after a change don't start a whole number of hours after those before it.
+     */
+    private static Temporal nextHour(Temporal date) {
+        final Duration sinceHour = Duration.ofNanos(date.getLong(ChronoField.NANO_OF_DAY)
+                % ChronoUnit.HOURS.getDuration().toNanos());
+        final Temporal hour = date.plus(ChronoUnit.HOURS.getDuration().minus(sinceHour));
+        final ZoneOffsetTransition change = nextClockChange(date);
+        return change != null && TemporalAdapter.isBefore(change.getInstant(), hour)
+                ? date.plus(Duration.between(Instant.from(date), change.getInstant())) : hour;
+    }
+
+    /**
+     * The start of a later day in the zone of a date, or an earlier clock change that goes back to an included day.
+     */
+    private Temporal startOfDay(Temporal date, long epochDay) {
+        if (!(date instanceof ZonedDateTime)) {
+            final Temporal day = withEpochDay(date, epochDay);
+            return day.isSupported(ChronoField.NANO_OF_DAY) ? day.with(ChronoField.NANO_OF_DAY, 0) : day;
         }
-        return firstNotBefore(seed, index + 1, start);
+        final ZonedDateTime start = LocalDate.ofEpochDay(epochDay).atStartOfDay(((ZonedDateTime) date).getZone());
+        ZonedDateTime from = (ZonedDateTime) date;
+        ZoneOffsetTransition change = nextClockChange(from);
+        while (change != null && change.getInstant().isBefore(start.toInstant())) {
+            from = change.getInstant().atZone(start.getZone());
+            if (change.isOverlap() && isIncludedDay(epochDay(from))) {
+                return from;
+            }
+            change = nextClockChange(from);
+        }
+        return start;
+    }
+
+    private static @Nullable ZoneOffsetTransition nextClockChange(Temporal date) {
+        return date instanceof ZonedDateTime
+                ? ((ZonedDateTime) date).getZone().getRules().nextTransition(((ZonedDateTime) date).toInstant()) : null;
     }
 
     /**
