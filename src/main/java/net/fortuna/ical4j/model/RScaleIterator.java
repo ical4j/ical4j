@@ -89,7 +89,7 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
         this.seed = seed;
         this.end = end;
         // occurrences before the start are only needed to count them..
-        this.nextPeriod = recur.hasCount() ? 0 : periods.getFirstPeriod(seed, start);
+        this.nextPeriod = recur.hasCount() ? periods.getFirstPeriod() : periods.getFirstPeriod(seed, start);
     }
 
     @Override
@@ -159,6 +159,9 @@ final class RScaleIterator<T extends Temporal> implements Iterator<T> {
             return null;
         }
         final T period = periods.getPeriod(seed, nextPeriod);
+        if (period == null) {
+            return null;
+        }
         final List<T> dates = recur.getCandidates(seed, period);
         if (!dates.isEmpty()) {
             emptyPeriods = 0;

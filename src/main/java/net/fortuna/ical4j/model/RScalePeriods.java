@@ -36,6 +36,7 @@ import net.fortuna.ical4j.util.CompatibilityHints;
 import net.fortuna.ical4j.util.TimeZones;
 import org.jspecify.annotations.Nullable;
 
+import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,7 +61,13 @@ import java.util.stream.LongStream;
  * the BYMONTH, BYWEEKNO, BYYEARDAY, BYMONTHDAY and BYDAY rule parts select in each of them. The rule parts for the
  * time of day, and BYSETPOS, don't depend on the calendar and are applied by {@link Recur#getCandidates}.
  *
- * <p>Periods are numbered from zero, the period of the seed, and are INTERVAL apart. A period is represented by its
+ * <p>SKIP applies to the invalid dates of RFC 7529 section 4.1: a leap month of BYMONTH that the year doesn't have,
+ * and a day of BYMONTHDAY or of the seed that the month doesn't have. The RFC is not explicit about the other parts,
+ * so a BYYEARDAY or BYWEEKNO value that the year doesn't have is omitted whatever SKIP is.</p>
+ *
+ * <p>Periods are numbered from zero, the period of the seed, and are INTERVAL apart. The weeks of BYWEEKNO belong to
+ * week-based years, so with it the period of the seed is its week-based year. The period before the seed's, number
+ * -1, can have dates on or after the seed (see {@link #getFirstPeriod()}). A period is represented by its
  * first day in a MONTHLY or YEARLY rule, and otherwise by the seed plus the intervals before it.</p>
  *
  * @param <T> the temporal type of the seed
@@ -124,21 +131,47 @@ final class RScalePeriods<T extends Temporal> {
     /**
      * @param seed  the start date of the first instance of the recurrence
      * @param index the number of the period
-     * @return the date representing the period
+     * @return the date representing the period, or null if it is past the years that rules are calculated in
      */
-    T getPeriod(T seed, long index) {
+    @Nullable T getPeriod(T seed, long index) {
         if (frequency != Frequency.MONTHLY && frequency != Frequency.YEARLY) {
-            return recur.increment(seed, index);
+            final T period;
+            try {
+                period = recur.increment(seed, index);
+            } catch (DateTimeException | ArithmeticException e) {
+                // past the range of the temporal type..
+                return null;
+            }
+            return !period.isSupported(ChronoField.EPOCH_DAY) || RScaleCalendar.isDayInRange(epochDay(period))
+                    ? period : null;
         }
-        final RScaleCalendar.Date seedDate = calendar.dateOf(epochDay(seed));
-        final long step = Math.multiplyExact(index, (long) Math.max(recur.getInterval(), 1));
-        if (frequency == Frequency.YEARLY) {
-            return withEpochDay(seed, calendar.yearStart(Math.addExact(seedDate.year, step)));
+        final long seedDay = epochDay(seed);
+        if (!RScaleCalendar.isDayInRange(seedDay)) {
+            return null;
         }
+        final RScaleCalendar.Date seedDate = calendar.dateOf(seedDay);
+        final long step = index * Math.max(recur.getInterval(), 1);
         final int monthsInYear = calendar.getMonthsInYear();
-        final long month = Math.addExact(seedDate.year * monthsInYear + seedDate.month - 1, step);
-        return withEpochDay(seed, calendar.monthStart(Math.floorDiv(month, (long) monthsInYear),
-                Math.floorMod(month, monthsInYear) + 1));
+        final long year;
+        int month = 1;
+        if (frequency == Frequency.YEARLY) {
+            year = (weekNos.isEmpty() ? seedDate.year : weekBasedYear(seedDate.year, seedDay)) + step;
+        } else {
+            final long months = seedDate.year * monthsInYear + seedDate.month - 1 + step;
+            year = Math.floorDiv(months, (long) monthsInYear);
+            month = Math.floorMod(months, monthsInYear) + 1;
+        }
+        return RScaleCalendar.isYearInRange(year) ? withEpochDay(seed, calendar.monthStart(year, month)) : null;
+    }
+
+    /**
+     * The first period that can have dates on or after the seed. That is the period before the seed's if the two are
+     * adjacent, as SKIP=FORWARD moves the last days of a month to the first day of the next.
+     *
+     * @return the number of a period, -1 or 0
+     */
+    long getFirstPeriod() {
+        return isAdjacent() ? -1 : 0;
     }
 
     /**
@@ -161,7 +194,7 @@ final class RScalePeriods<T extends Temporal> {
         }
         // a date is compared as the start of its day..
         final Temporal start = from instanceof LocalDate ? ((LocalDate) from).atStartOfDay() : from;
-        return firstNotBefore(seed, 0, start.minus(reach));
+        return firstNotBefore(seed, getFirstPeriod(), start.minus(reach));
     }
 
     /**
@@ -238,22 +271,23 @@ final class RScalePeriods<T extends Temporal> {
     }
 
     /**
-     * @return the first period from the specified one that is represented by the date or a later one
+     * @return the first period from the specified one that is represented by the date or a later one, or is past the
+     * years that rules are calculated in
      */
     private long firstNotBefore(T seed, long index, Temporal date) {
-        if (!TemporalAdapter.isBefore(getPeriod(seed, index), date)) {
+        if (!isPeriodBefore(seed, index, date)) {
             return index;
         }
         // search exponentially, then binary search between the last period before the date and the first after it..
         long step = 1;
-        while (TemporalAdapter.isBefore(getPeriod(seed, index + step), date)) {
+        while (isPeriodBefore(seed, index + step, date)) {
             step *= 2;
         }
         long low = index + step / 2;
         long high = index + step;
         while (high - low > 1) {
             final long mid = low + (high - low) / 2;
-            if (TemporalAdapter.isBefore(getPeriod(seed, mid), date)) {
+            if (isPeriodBefore(seed, mid, date)) {
                 low = mid;
             } else {
                 high = mid;
@@ -262,13 +296,25 @@ final class RScalePeriods<T extends Temporal> {
         return high;
     }
 
+    private boolean isPeriodBefore(T seed, long index, Temporal date) {
+        final T period = getPeriod(seed, index);
+        return period != null && TemporalAdapter.isBefore(period, date);
+    }
+
     /**
      * Whether a period can have a date that is not before the dates of the next period: SKIP can move the last days
      * of one period to the first day of the next, or the other way round.
      */
     boolean isOverlapping() {
-        return skip != Recur.Skip.OMIT && recur.getInterval() <= 1
-                && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY);
+        return skip != Recur.Skip.OMIT && isAdjacent();
+    }
+
+    /**
+     * Whether the periods are months or years that follow each other, so that one can have dates in the next.
+     * Week-based years (BYWEEKNO) don't share dates.
+     */
+    private boolean isAdjacent() {
+        return recur.getInterval() <= 1 && weekNos.isEmpty() && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY);
     }
 
     /**
@@ -379,6 +425,16 @@ final class RScalePeriods<T extends Temporal> {
      */
     private long firstWeek(long year) {
         return startOfWeek(calendar.yearStart(year) + 3);
+    }
+
+    /**
+     * The year that the week of a day belongs to, which can be the one before or after the year of the day.
+     */
+    private long weekBasedYear(long year, long epochDay) {
+        if (epochDay < firstWeek(year)) {
+            return year - 1;
+        }
+        return epochDay < firstWeek(year + 1) ? year : year + 1;
     }
 
     private long startOfWeek(long epochDay) {

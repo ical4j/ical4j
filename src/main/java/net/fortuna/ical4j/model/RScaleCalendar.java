@@ -60,6 +60,16 @@ abstract class RScaleCalendar {
 
     private static final RScaleCalendar COPTIC = new Coptic();
 
+    /**
+     * The last year, and as a negative the first, that rules are calculated in. CopticChronology has a few more.
+     */
+    private static final long MAX_YEAR = 980_000;
+
+    /**
+     * An epoch day that is after the last year in all the calendars, and that all of them can still calculate with.
+     */
+    private static final long MAX_EPOCH_DAY = 360_000_000;
+
     private final int monthsInYear;
 
     private final double meanYearLength;
@@ -93,6 +103,20 @@ abstract class RScaleCalendar {
      * @return the epoch day of the first day of the month
      */
     abstract long monthStart(long year, int month);
+
+    /**
+     * Whether rules are calculated in a year. The others are out of range for some of the calendars.
+     */
+    static boolean isYearInRange(long year) {
+        return Math.abs(year) <= MAX_YEAR;
+    }
+
+    /**
+     * Whether rules are calculated for a day, as {@link #isYearInRange(long)}.
+     */
+    static boolean isDayInRange(long epochDay) {
+        return Math.abs(epochDay) <= MAX_EPOCH_DAY;
+    }
 
     final int getMonthsInYear() {
         return monthsInYear;
