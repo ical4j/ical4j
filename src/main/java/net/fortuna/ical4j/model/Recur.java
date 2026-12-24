@@ -196,13 +196,52 @@ public class Recur<T extends Temporal> implements Serializable {
         JAPANESE("Japanese"),
         BUDDHIST("ThaiBuddhist"),
         ROC("Minguo"),
+
+        /**
+         * The Hijri calendar, which is the Umm al-Qura calendar of Saudi Arabia as in java.time.
+         * <p>Its months are calculated in advance, so a date can differ by a day or more from a calendar that
+         * follows a local sighting of the moon. Outside the years AH 1300 to 1600 (1882 to 2174), which it has data
+         * for, rules use the {@link #ISLAMIC_CIVIL} calendar.</p>
+         */
         ISLAMIC("islamic"),
+
         ISO8601("ISO"),
 
         CHINESE("ISO"),
         ETHIOPIC("Ethiopic"),
         HEBREW("ISO"),
-        GREGORIAN("ISO");
+        GREGORIAN("ISO"),
+
+        /**
+         * The Umm al-Qura calendar of Saudi Arabia, as {@link #ISLAMIC}.
+         * <p>Its months are calculated in advance, so a date can differ by a day or more from a calendar that
+         * follows a local sighting of the moon. Outside the years AH 1300 to 1600 (1882 to 2174), which it has data
+         * for, rules use the {@link #ISLAMIC_CIVIL} calendar.</p>
+         */
+        ISLAMIC_UMALQURA("Hijrah-umalqura"),
+
+        /**
+         * The arithmetic (tabular) Hijri calendar, with 11 leap years in every 30 and the civil epoch, Friday 16 July
+         * 622 in the Julian calendar.
+         * <p>It is calculated, so a date can differ by a day or more from {@link #ISLAMIC_UMALQURA} and from a
+         * local sighting of the moon. java.time has no chronology for it: {@link #getChronology()} names the one
+         * with the same ranges of months and days.</p>
+         */
+        ISLAMIC_CIVIL("Hijrah-umalqura"),
+
+        /**
+         * The arithmetic (tabular) Hijri calendar as {@link #ISLAMIC_CIVIL}, but with the astronomical epoch,
+         * Thursday 15 July 622 in the Julian calendar, so that every date is a day earlier.
+         * <p>It is calculated, so a date can differ by a day or more from {@link #ISLAMIC_UMALQURA} and from a
+         * local sighting of the moon. java.time has no chronology for it: {@link #getChronology()} names the one
+         * with the same ranges of months and days.</p>
+         */
+        ISLAMIC_TBLA("Hijrah-umalqura"),
+
+        /**
+         * The Coptic calendar, with twelve months of 30 days and a thirteenth of 5 days, or 6 in a leap year.
+         */
+        COPTIC("Coptic");
 
         private final String chronology;
 
@@ -212,6 +251,23 @@ public class Recur<T extends Temporal> implements Serializable {
 
         public String getChronology() {
             return chronology;
+        }
+
+        /**
+         * @return the value in a recurrence rule, such as ISLAMIC-CIVIL
+         */
+        @Override
+        public String toString() {
+            return name().replace('_', '-');
+        }
+
+        private static RScale parse(final String value) {
+            for (RScale rscale : values()) {
+                if (rscale.toString().equalsIgnoreCase(value)) {
+                    return rscale;
+                }
+            }
+            throw new IllegalArgumentException("Invalid value " + value + " for " + RSCALE);
         }
     }
 
@@ -386,8 +442,9 @@ public class Recur<T extends Temporal> implements Serializable {
      * @param experimentalTokensAllowed allow unrecognised tokens in the recurrence
      */
     public Recur(final String aValue, boolean experimentalTokensAllowed) {
-        var chronology = Chronology.ofLocale(Locale.getDefault());
-        Iterator<String> tokens = Arrays.asList(aValue.split("[;=]")).iterator();
+        final List<String> tokenList = Arrays.asList(aValue.split("[;=]"));
+        var chronology = initialChronology(tokenList);
+        Iterator<String> tokens = tokenList.iterator();
         while (tokens.hasNext()) {
             final var token = tokens.next();
             if (FREQ.equalsIgnoreCase(token)) {
@@ -395,7 +452,7 @@ public class Recur<T extends Temporal> implements Serializable {
             } else if (SKIP.equalsIgnoreCase(token)) {
                 skip = Enums.parse(Skip.class, nextToken(tokens, token), token);
             } else if (RSCALE.equalsIgnoreCase(token)) {
-                rscale = Enums.parse(RScale.class, nextToken(tokens, token), token);
+                rscale = RScale.parse(nextToken(tokens, token));
                 chronology = Chronology.of(rscale.getChronology());
             } else if (UNTIL.equalsIgnoreCase(token)) {
                 final String untilString = nextToken(tokens, token);
@@ -435,6 +492,24 @@ public class Recur<T extends Temporal> implements Serializable {
             }
         }
         validateFrequency();
+    }
+
+    /**
+     * The chronology for the ranges of the parts before RSCALE, which can come after the parts it applies to, such
+     * as BYMONTH=13. Only the calendars that rules are calculated in are looked for.
+     */
+    private static Chronology initialChronology(final List<String> tokens) {
+        for (int i = 0; i < tokens.size() - 1; i += 2) {
+            if (RSCALE.equalsIgnoreCase(tokens.get(i))) {
+                final String value = tokens.get(i + 1);
+                for (RScale rscale : RScale.values()) {
+                    if (rscale.toString().equalsIgnoreCase(value) && RScaleCalendar.of(rscale) != null) {
+                        return Chronology.of(rscale.getChronology());
+                    }
+                }
+            }
+        }
+        return Chronology.ofLocale(Locale.getDefault());
     }
 
     private String nextToken(Iterator<String> tokens, String lastToken) {
