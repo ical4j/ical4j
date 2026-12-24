@@ -381,12 +381,17 @@ class RecurRScaleSpec extends Specification {
         new Recur<ZonedDateTime>("RSCALE=ISLAMIC;$rule".toString()).getDates(seed, seed, found.last()) == found
 
         where:
-        rule                        | count | start              | zone                  | last
-        'FREQ=DAILY'                | 5     | '2011-12-28T09:00' | 'Pacific/Apia'        | '2012-01-02T09:00'
-        'FREQ=DAILY;BYDAY=SA'       | 3     | '2011-12-24T09:00' | 'Pacific/Apia'        | '2012-01-07T09:00'
-        'FREQ=HOURLY;BYMINUTE=0,30' | 8     | '2024-04-07T00:15' | 'Australia/Lord_Howe' | '2024-04-07T03:30'
-        'FREQ=HOURLY;BYMINUTE=15'   | 4     | '2007-12-09T01:15' | 'America/Caracas'     | '2007-12-09T04:15'
-        'FREQ=WEEKLY;BYDAY=FR'      | 4     | '2011-12-16T09:00' | 'Pacific/Apia'        | '2012-01-13T09:00'
+        rule                        | count | start                 | zone                  | last
+        'FREQ=DAILY'                | 5     | '2011-12-28T09:00'    | 'Pacific/Apia'        | '2012-01-02T09:00'
+        'FREQ=DAILY;BYDAY=SA'       | 3     | '2011-12-24T09:00'    | 'Pacific/Apia'        | '2012-01-07T09:00'
+        'FREQ=HOURLY;BYMINUTE=0,30' | 8     | '2024-04-07T00:15'    | 'Australia/Lord_Howe' | '2024-04-07T03:30'
+        'FREQ=HOURLY;BYMINUTE=15'   | 4     | '2007-12-09T01:15'    | 'America/Caracas'     | '2007-12-09T04:15'
+        'FREQ=WEEKLY;BYDAY=FR'      | 4     | '2011-12-16T09:00'    | 'Pacific/Apia'        | '2012-01-13T09:00'
+        'FREQ=DAILY;BYHOUR=9,17'    | 8     | '2011-12-28T09:00'    | 'Pacific/Apia'        | '2012-01-01T17:00'
+        // a clock that goes back a day, from 15:33:32
+        'FREQ=HOURLY;BYMINUTE=0'    | 30    | '1867-10-18T14:40'    | 'America/Juneau'      | '1867-10-18T21:00'
+        // a clock that goes back 82 seconds, from midnight
+        'FREQ=MINUTELY;BYSECOND=0'  | 5     | '1919-02-28T23:55:10' | 'Africa/Monrovia'     | '1919-02-28T23:59'
     }
 
     def 'a day that a zone skips is ignored: #rule'() {
@@ -402,12 +407,68 @@ class RecurRScaleSpec extends Specification {
 
         where:
         rule                                 | start              | expected
+        'FREQ=DAILY;INTERVAL=2'              | '2011-12-26T09:00' | ['2011-12-26', '2011-12-28', '2012-01-01']
         'FREQ=WEEKLY;BYDAY=FR'               | '2011-12-23T09:00' | ['2011-12-23', '2012-01-06', '2012-01-13']
         'FREQ=WEEKLY;WKST=SA;BYDAY=MO,FR'    | '2011-12-23T09:00' | ['2011-12-23', '2011-12-26', '2012-01-02']
         'FREQ=MONTHLY;BYDAY=FR'              | '2011-12-23T09:00' | ['2011-12-23', '2012-01-06', '2012-01-13']
         'FREQ=MONTHLY;BYMONTHDAY=4,5,7'      | '2011-12-28T09:00' | ['2011-12-29', '2012-01-01', '2012-01-27']
         'FREQ=YEARLY;BYYEARDAY=34,35,37'     | '2011-12-28T09:00' | ['2011-12-29', '2012-01-01', '2012-12-18']
         'FREQ=YEARLY;BYWEEKNO=5;BYDAY=TH,FR' | '2011-12-28T09:00' | ['2011-12-29', '2012-12-13', '2012-12-14']
+    }
+
+    def 'a zone that skips the time of DTSTART does not change other dates: #rule in #zone'() {
+        given:
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of(zone))
+        def recur = new Recur<ZonedDateTime>("RSCALE=$rule".toString())
+        def first = LocalDateTime.parse(expected.first()).atZone(seed.zone)
+        def last = LocalDateTime.parse(expected.last()).atZone(seed.zone)
+
+        expect: 'the same dates wherever the search starts'
+        [seed, first.minusDays(100), first].every { from ->
+            recur.getDates(seed, from, last).findAll { !it.isBefore(first) }*.toLocalDateTime()*.toString() == expected
+        }
+        recur.getNextDate(seed, first.minusSeconds(1)) == first
+
+        where:
+        rule                                                      | start              | zone                  | expected
+        // the first day of a week, and so of the week that is searched after it
+        'ISLAMIC;FREQ=WEEKLY;WKST=SU;BYDAY=SA;BYMONTH=4'          | '2012-03-10T02:30' | 'America/New_York'    | ['2014-02-01T02:30', '2014-02-08T02:30']
+        // a clock that goes forward over midnight
+        'ISLAMIC;FREQ=WEEKLY;BYDAY=SA;BYHOUR=9'                   | '2025-03-15T23:30' | 'America/Nuuk'        | ['2025-03-22T09:30', '2025-03-29T09:30', '2025-04-05T09:30']
+        'ISLAMIC;FREQ=MONTHLY;BYDAY=SA;BYHOUR=9;BYSETPOS=-1'      | '2025-01-25T23:30' | 'America/Nuuk'        | ['2025-02-22T09:30', '2025-03-29T09:30']
+        'ISLAMIC;FREQ=WEEKLY;BYDAY=FR;BYHOUR=9'                   | '2018-04-20T23:45' | 'Asia/Pyongyang'      | ['2018-04-27T09:45', '2018-05-04T09:45', '2018-05-11T09:45']
+        // changes of part of an hour
+        'COPTIC;FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;BYHOUR=9;WKST=WE' | '2023-02-21T02:15' | 'Australia/Lord_Howe' | ['2023-10-01T09:15', '2023-10-15T09:15']
+        'ISLAMIC-CIVIL;FREQ=DAILY;BYHOUR=23'                      | '2023-11-03T02:15' | 'Australia/Lord_Howe' | ['2024-10-05T23:15', '2024-10-06T23:15', '2024-10-07T23:15']
+        'ISLAMIC-TBLA;FREQ=WEEKLY;BYDAY=SU;BYHOUR=9'              | '2016-04-10T02:45' | 'America/Caracas'     | ['2016-04-24T09:45', '2016-05-01T09:45', '2016-05-08T09:45']
+        'ISLAMIC-TBLA;FREQ=YEARLY;BYDAY=WE;BYHOUR=2'              | '1985-04-29T00:10' | 'Asia/Kathmandu'      | ['1986-01-01T02:10']
+    }
+
+    def 'a time that a zone skips is moved by the length of the clock change: #rule'() {
+        given:
+        def seed = LocalDateTime.parse(start).atZone(ZoneId.of(zone))
+
+        expect:
+        new Recur<ZonedDateTime>("RSCALE=ISLAMIC;$rule".toString()).getDates(seed, seed, LocalDateTime.parse(end)
+                .atZone(seed.zone))*.toLocalDateTime()*.toString() == expected
+
+        where:
+        rule                                    | start              | end                | zone               | expected
+        'FREQ=DAILY'                            | '2024-03-09T02:30' | '2024-03-11T02:30' | 'America/New_York' | ['2024-03-09T02:30', '2024-03-10T03:30', '2024-03-11T02:30']
+        // also past midnight, in order with the times of the next day
+        'FREQ=WEEKLY;BYDAY=SA'                  | '2025-03-22T23:30' | '2025-04-05T23:30' | 'America/Nuuk'     | ['2025-03-22T23:30', '2025-03-30T00:30', '2025-04-05T23:30']
+        'FREQ=DAILY;BYHOUR=0,23;BYMINUTE=10,50' | '2025-03-29T00:50' | '2025-03-30T00:30' | 'America/Nuuk'     | ['2025-03-29T00:50', '2025-03-30T00:10']
+        'FREQ=DAILY;BYHOUR=0,23;BYMINUTE=10,50' | '2025-03-29T00:50' | '2025-03-30T23:10' | 'America/Nuuk'     | ['2025-03-29T00:50', '2025-03-30T00:10', '2025-03-30T00:50', '2025-03-30T23:10']
+    }
+
+    def 'a weekly rule includes a month that starts on the last day of a week'() {
+        given: 'Sunday 6 June 2027, 1 Muharram 1449'
+        def seed = LocalDateTime.of(2025, 1, 6, 9, 0)
+
+        expect:
+        new Recur<LocalDateTime>('RSCALE=ISLAMIC;FREQ=WEEKLY;BYDAY=SU;BYMONTH=1')
+                .getDates(seed, LocalDateTime.of(2027, 1, 1, 0, 0), LocalDateTime.of(2027, 6, 14, 0, 0))
+                *.toLocalDate()*.toString() == ['2027-06-06', '2027-06-13']
     }
 
     def 'an included day that a clock change goes back to is not missed'() {
