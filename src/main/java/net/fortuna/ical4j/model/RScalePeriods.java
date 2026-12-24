@@ -60,9 +60,11 @@ import java.util.stream.LongStream;
  * the BYMONTH, BYWEEKNO, BYYEARDAY, BYMONTHDAY and BYDAY rule parts select in each of them. The rule parts for the
  * time of day, and BYSETPOS, don't depend on the calendar and are applied by {@link Recur#getCandidates}.
  *
- * <p>SKIP applies to the invalid dates of RFC 7529 section 4.1: a leap month of BYMONTH that the year doesn't have,
- * and a day of BYMONTHDAY or of the seed that the month doesn't have. The RFC is not explicit about the other parts,
- * so a BYYEARDAY or BYWEEKNO value that the year doesn't have is omitted whatever SKIP is.</p>
+ * <p>SKIP applies to the invalid dates of RFC 7529 section 4.1: a leap month of BYMONTH that the year doesn't have, a
+ * day of BYMONTHDAY or of the seed that the month doesn't have, and in a YEARLY rule a day of BYYEARDAY that the year
+ * doesn't have. With BYMONTH, BYWEEKNO or BYMONTHDAY, which can't match a day that doesn't exist, that day of the
+ * year is omitted. So is a week of BYWEEKNO that the year doesn't have: the RFC lists it too, but not where it would
+ * move to.</p>
  *
  * <p>Periods are numbered from zero, the period of the seed, and are INTERVAL apart. The weeks of BYWEEKNO belong to
  * week-based years, so with it the period of the seed is its week-based year. The period before the seed's, number
@@ -386,7 +388,9 @@ final class RScalePeriods<T extends Temporal> {
         }
         if (!yearDays.isEmpty()) {
             final LongPredicate byDay = recur.getMonthList().isEmpty() ? this::isWeekDayOfYear : this::isWeekDayOfMonth;
-            return wholeYear.filter(d -> isInYearDays(d) && isInMonths(d) && isInMonthDays(d)).filter(byDay);
+            final LongStream days = wholeYear.filter(d -> isInYearDays(d) && isInMonths(d) && isInMonthDays(d));
+            return (recur.getMonthList().isEmpty() && monthDays.isEmpty()
+                    ? LongStream.concat(days, movedYearDays(year)) : days).filter(byDay);
         }
         if (!recur.getMonthList().isEmpty()) {
             return months.stream().flatMapToLong(month -> month > calendar.getMonthsInYear()
@@ -403,6 +407,15 @@ final class RScalePeriods<T extends Temporal> {
         }
         final RScaleCalendar.Date seedDate = calendar.dateOf(seedDay);
         return resolve(year, seedDate.month, seedDate.day);
+    }
+
+    /**
+     * The days that SKIP moves the BYYEARDAY values to that a year doesn't have, as for a day of a month.
+     */
+    private LongStream movedYearDays(long year) {
+        final int length = calendar.lengthOfYear(year);
+        return yearDays.stream().filter(day -> Math.abs(day) > length)
+                .flatMapToLong(day -> move(calendar.yearStart(year), length, day > 0));
     }
 
     /**
@@ -430,9 +443,17 @@ final class RScalePeriods<T extends Temporal> {
         if (dayOfMonth >= 1 && dayOfMonth <= length) {
             return LongStream.of(start + dayOfMonth - 1);
         }
+        return move(start, length, day > 0);
+    }
+
+    /**
+     * Applies SKIP to a day past the end of a month or year, or before its start.
+     */
+    private LongStream move(long start, int length, boolean pastEnd) {
+        final long next = pastEnd ? start + length : start;
         switch (skip) {
-            case BACKWARD: return LongStream.of(dayOfMonth < 1 ? start - 1 : start + length - 1);
-            case FORWARD: return LongStream.of(dayOfMonth < 1 ? start : start + length);
+            case BACKWARD: return LongStream.of(next - 1);
+            case FORWARD: return LongStream.of(next);
             default: return LongStream.empty();
         }
     }
