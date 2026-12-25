@@ -2,6 +2,7 @@ package net.fortuna.ical4j.model
 
 import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.component.VEvent
+import net.fortuna.ical4j.model.property.RRule
 import spock.lang.Specification
 
 import java.time.Instant
@@ -249,5 +250,19 @@ END:VCALENDAR\r
 
         then:
         periods.isEmpty()
+    }
+
+    def 'instances of an all-day event longer than a month keep its length in days'() {
+        given: 'an event of 31 days (RFC 5545, 3.8.5.3: the same exact duration applies to all instances)'
+        def event = new VEvent(LocalDate.parse('2026-01-01'), LocalDate.parse('2026-02-01'), 'long')
+        event.add(new RRule<>('FREQ=MONTHLY;COUNT=4'))
+
+        when:
+        def periods = event.calculateRecurrenceSet(
+                new Period<>(LocalDate.parse('2026-01-01'), LocalDate.parse('2027-01-01')))
+
+        then:
+        periods.collect { it.start.toString() + '/' + it.end } as Set == [
+                '2026-01-01/2026-02-01', '2026-02-01/2026-03-04', '2026-03-01/2026-04-01', '2026-04-01/2026-05-02'] as Set
     }
 }

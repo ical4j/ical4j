@@ -179,7 +179,7 @@ public class TemporalAmountAdapter implements Serializable {
     }
 
     public static TemporalAmountAdapter from(LocalDate start, LocalDate end) {
-        return new TemporalAmountAdapter(Period.between(start, end));
+        return new TemporalAmountAdapter(daysBetween(start, end));
     }
 
     public static TemporalAmountAdapter fromDateRange(Date start, Date end) {
@@ -215,6 +215,15 @@ public class TemporalAmountAdapter implements Serializable {
         return new TemporalAmountAdapter(duration);
     }
 
+    /**
+     * The length of a date range in days. {@link Period#between(LocalDate, LocalDate)} would count whole months and
+     * years, whose length depends on the date they are added to, so the range would change length when it is applied
+     * to another date.
+     */
+    private static Period daysBetween(LocalDate start, LocalDate end) {
+        return Period.ofDays(Math.toIntExact(ChronoUnit.DAYS.between(start, end)));
+    }
+
     private static LocalDate toLocalDate(Temporal temporal) {
         if (temporal instanceof Instant) {
             return LocalDate.ofInstant((Instant) temporal, ZoneOffset.UTC);
@@ -225,11 +234,11 @@ public class TemporalAmountAdapter implements Serializable {
     public static TemporalAmountAdapter between(Temporal t1, Temporal t2) {
         TemporalAmount difference;
         if (t1 instanceof LocalDate && t2 instanceof LocalDate) {
-            difference = Period.between((LocalDate) t1, (LocalDate) t2);
+            difference = daysBetween((LocalDate) t1, (LocalDate) t2);
         } else if (t1 instanceof LocalDate || t2 instanceof LocalDate) {
             // a DATE and a DATE-TIME (e.g. DTSTART;VALUE=DATE with a timed DTEND): a Duration needs seconds on both
             // sides, so measure in whole days between the dates
-            difference = Period.between(toLocalDate(t1), toLocalDate(t2));
+            difference = daysBetween(toLocalDate(t1), toLocalDate(t2));
         } else {
             difference = Duration.between(t1, t2);
         }
