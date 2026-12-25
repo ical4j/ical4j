@@ -38,6 +38,7 @@ import net.fortuna.ical4j.util.Enums;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.threeten.extra.chrono.CopticChronology;
 
 import java.io.IOException;
 import java.io.Serializable;
@@ -254,6 +255,14 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         /**
+         * The chronology that has the ranges of the rule parts. The Coptic one isn't part of java.time, which would
+         * look for it with the context class loader of the thread.
+         */
+        private Chronology toChronology() {
+            return this == COPTIC ? CopticChronology.INSTANCE : Chronology.of(chronology);
+        }
+
+        /**
          * @return the value in a recurrence rule, such as ISLAMIC-CIVIL
          */
         @Override
@@ -465,7 +474,7 @@ public class Recur<T extends Temporal> implements Serializable {
                 skip = Enums.parse(Skip.class, nextToken(tokens, token), token);
             } else if (RSCALE.equalsIgnoreCase(token)) {
                 rscale = RScale.parse(nextToken(tokens, token));
-                chronology = Chronology.of(rscale.getChronology());
+                chronology = rscale.toChronology();
             } else if (UNTIL.equalsIgnoreCase(token)) {
                 final String untilString = nextToken(tokens, token);
                 until = TemporalAdapter.parse(untilString);
@@ -515,7 +524,7 @@ public class Recur<T extends Temporal> implements Serializable {
             if (RSCALE.equalsIgnoreCase(tokens.get(i))) {
                 final RScale rscale = RScale.find(tokens.get(i + 1));
                 if (rscale != null && RScaleCalendar.of(rscale) != null) {
-                    return Chronology.of(rscale.getChronology());
+                    return rscale.toChronology();
                 }
             }
         }
@@ -1681,7 +1690,7 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         public Recur<T> build() {
-            var chronology = rscale != null ? Chronology.of(rscale.getChronology())
+            var chronology = rscale != null ? rscale.toChronology()
                     : Chronology.ofLocale(Locale.getDefault());
 
             if (frequency == null) {
