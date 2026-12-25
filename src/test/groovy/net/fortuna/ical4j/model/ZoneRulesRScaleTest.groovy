@@ -239,11 +239,52 @@ END:VEVENT
         def rules = rules(observance('STANDARD', '20190506T030000', "RRULE:$RAMADAN"),
                 observance('DAYLIGHT', "${start.year}0101T020000", 'RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1'),
                 observance('DAYLIGHT', '20190604T020000', "RDATE:${date.year}0615T020000"))
+        def lastYear = LocalDate.now().year + ZoneRulesBuilder.RSCALE_TRANSITION_YEARS
         def onsets = rules.transitions.findAll { it.offsetAfter == ZoneOffset.ofHours(1) }*.dateTimeBefore*.toLocalDate()
+                .findAll { it.year < lastYear } // the time of day of the test decides on the last year
 
         expect:
         onsets == ([LocalDate.of(2019, 6, 4), date] +
-                (start.year..(LocalDate.now().year + ZoneRulesBuilder.RSCALE_TRANSITION_YEARS))
-                        .collect { LocalDate.of(it, 1, 1) }).sort()
+                (start.year..<lastYear).collect { LocalDate.of(it, 1, 1) }).sort()
+    }
+
+    def 'an observance that recurs more often than yearly keeps its past onsets: #standard'() {
+        given:
+        def rules = rules(observance('STANDARD', '20190506T030000', "RRULE:$standard"),
+                observance('DAYLIGHT', daylightStart, "RRULE:$daylight"))
+
+        expect: 'the days in Ramadan and those after it'
+        ['2024-03-20', '2025-03-10', '2026-03-01'].collect { hoursAt(rules, LocalDate.parse(it)) } == [0, 0, 0]
+        ['2024-05-20', '2025-05-10', '2026-05-01'].collect { hoursAt(rules, LocalDate.parse(it)) } == [1, 1, 1]
+
+        where:
+        standard                                          | daylightStart     | daylight
+        RAMADAN.replace('YEARLY', 'DAILY')                | '20190604T020000' | SHAWWAL.replace('YEARLY', 'DAILY')
+        'RSCALE=ISLAMIC;FREQ=WEEKLY;BYMONTH=9;BYDAY=MO'   | '20190603T020000' | 'RSCALE=ISLAMIC;FREQ=WEEKLY;BYMONTH=10;BYDAY=MO'
+    }
+
+    def 'a Gregorian summer time with monthly rules keeps its past onsets'() {
+        given:
+        def lastSunday = 'BYDAY=SU;BYMONTHDAY=25,26,27,28,29,30,31'
+        def rules = rules(observance('DAYLIGHT', '19700329T020000', "RRULE:FREQ=MONTHLY;BYMONTH=3;$lastSunday"),
+                observance('STANDARD', '19701025T030000', "RRULE:FREQ=MONTHLY;BYMONTH=10;$lastSunday"),
+                observance('STANDARD', '20190506T030000', "RRULE:$RAMADAN"),
+                observance('DAYLIGHT', '20190604T020000', "RRULE:$SHAWWAL"))
+
+        expect:
+        ['1980-01-01', '1980-07-01', '2015-07-01', '2015-12-01', '2017-07-01']
+                .collect { hoursAt(rules, LocalDate.parse(it)) } == [0, 1, 1, 0, 1]
+    }
+
+    def 'only the second rule of each observance is in a Hijri calendar'() {
+        given: 'a standard time in August and in Ramadan, which ends on 2027-03-08 and 2028-02-25'
+        def rules = rules(observance('STANDARD', '20190506T030000', 'RRULE:FREQ=YEARLY;BYMONTH=8;BYMONTHDAY=1',
+                "RRULE:$RAMADAN"), observance('DAYLIGHT', '20190604T020000', 'RRULE:FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=1',
+                "RRULE:$SHAWWAL"))
+
+        expect:
+        ['2027-02-07', '2027-02-08', '2027-03-08', '2027-03-11', '2027-08-15', '2027-09-15', '2028-01-27', '2028-01-28',
+         '2028-02-26', '2028-08-15', '2028-09-15'].collect { hoursAt(rules, LocalDate.parse(it)) } ==
+                [1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1]
     }
 }
