@@ -1,6 +1,7 @@
 package net.fortuna.ical4j.model
 
 import net.fortuna.ical4j.transform.recurrence.Frequency
+import net.fortuna.ical4j.util.CompatibilityHints
 import spock.lang.Specification
 import spock.lang.Timeout
 
@@ -246,6 +247,33 @@ class RecurRScaleSpec extends Specification {
         expect: 'the third day of the years that start on 26 June 2025, 16 June 2026 and 6 June 2027'
         dates('RSCALE=ISLAMIC;FREQ=YEARLY;BYWEEKNO=1;BYMONTHDAY=3', '2024-07-10', '2027-08-01')*.toString() ==
                 ['2025-06-28', '2026-06-18', '2027-06-08']
+    }
+
+    def 'BYDAY limits the days of BYMONTHDAY in every month of a yearly rule'() {
+        expect: 'the Fridays that are the 13th day of a month'
+        dates('RSCALE=ISLAMIC;FREQ=YEARLY;BYMONTHDAY=13;BYDAY=FR', '2025-01-01', '2027-12-31')*.toString() ==
+                ['2025-04-11', '2025-09-05', '2026-01-02', '2027-06-18', '2027-11-12']
+    }
+
+    def 'a leap month that SKIP moves past the last month is in the next year'() {
+        expect: 'the first day of 1447, 1449 and 1451, from the leap months of 1446, 1448 and 1450'
+        dates('RSCALE=ISLAMIC;FREQ=YEARLY;INTERVAL=2;BYMONTH=12L;SKIP=FORWARD;BYMONTHDAY=1', '2025-01-01',
+                '2030-12-31')*.toString() == ['2025-06-26', '2027-06-06', '2029-05-14']
+    }
+
+    @Timeout(20)
+    def 'the time to search does not depend on the number of BYDAY values'() {
+        given: 'weeks that no year or month has'
+        def days = (60..<20060).collect { "${it}MO" }.join(',')
+        def seed = LocalDate.of(2025, 1, 1)
+
+        expect:
+        new Recur<LocalDate>("RSCALE=ISLAMIC;FREQ=$frequency;BYDAY=$days".toString()).getNextDate(seed, seed) == null
+        new Recur<LocalDate>("RSCALE=ISLAMIC;FREQ=$frequency;BYDAY=$days,1MO".toString()).getNextDate(seed, seed) ==
+                new Recur<LocalDate>("RSCALE=ISLAMIC;FREQ=$frequency;BYDAY=1MO".toString()).getNextDate(seed, seed)
+
+        where:
+        frequency << ['YEARLY', 'MONTHLY']
     }
 
     def 'a weekly rule includes a month that ends before the day of the week of DTSTART'() {
@@ -569,6 +597,35 @@ class RecurRScaleSpec extends Specification {
                             'FREQ=DAILY;INTERVAL=2147483647;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12']].combinations()
     }
 
+    def 'an hourly period past the range of the calendar or of the temporal type ends the search: #seed'() {
+        given:
+        def recur = new Recur('RSCALE=ISLAMIC;FREQ=HOURLY;INTERVAL=2147483647')
+        def interval = Duration.ofHours(Integer.MAX_VALUE)
+
+        expect:
+        recur.getDates(seed, seed, seed + interval) == [seed, seed + interval]
+        recur.getNextDate(seed, seed + interval.multipliedBy(last - 1)) == seed + interval.multipliedBy(last)
+        recur.getNextDate(seed, seed + interval.multipliedBy(last)) == null
+
+        where: 'the last period before 360 million days from 1970, or before the last Instant'
+        seed                                  | last
+        LocalDateTime.of(2025, 1, 1, 9, 0)    | 4
+        Instant.parse('2025-01-01T09:00:00Z') | Duration.between(seed, Instant.MAX).toHours().intdiv(Integer.MAX_VALUE)
+    }
+
+    def 'a seed past the range of the calendar has no occurrences: #rule'() {
+        given:
+        def recur = new Recur<LocalDate>("RSCALE=COPTIC;$rule".toString())
+
+        expect:
+        recur.getDates(seed, seed, seed) == []
+        recur.getNextDate(seed, seed) == null
+
+        where:
+        [rule, seed] << [['FREQ=YEARLY', 'FREQ=MONTHLY', 'FREQ=WEEKLY', 'FREQ=DAILY'],
+                         [LocalDate.MAX, LocalDate.MIN.plusYears(2)]].combinations()
+    }
+
     def 'the number of periods without dates that are searched is configured and starts again after a date'() {
         given: 'a rule with 11 months without dates between those with one'
         System.setProperty(Recur.KEY_MAX_INCREMENT_COUNT, max)
@@ -585,6 +642,9 @@ class RecurRScaleSpec extends Specification {
         max  | expected
         '10' | ['2025-03-01']
         '11' | ['2025-03-01', '2026-02-18', '2027-02-08', '2028-01-28']
+        // no maximum
+        '0'  | ['2025-03-01', '2026-02-18', '2027-02-08', '2028-01-28']
+        '-1' | ['2025-03-01', '2026-02-18', '2027-02-08', '2028-01-28']
     }
 
     def 'the days of one period are limited'() {
@@ -603,6 +663,22 @@ class RecurRScaleSpec extends Specification {
 
         cleanup:
         System.clearProperty(Recur.KEY_MAX_CANDIDATES)
+    }
+
+    def 'a maximum of #max is no limit to the days of one period'() {
+        given:
+        System.setProperty(Recur.KEY_MAX_CANDIDATES, max)
+        def seed = LocalDate.of(2025, 1, 1)
+
+        expect: 'every day of a month of 30 days'
+        new Recur<LocalDate>('RSCALE=ISLAMIC;FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,SA,SU').getDates(seed, seed,
+                seed.plusDays(29)).size() == 30
+
+        cleanup:
+        System.clearProperty(Recur.KEY_MAX_CANDIDATES)
+
+        where:
+        max << ['0', '-1']
     }
 
     def 'a search ends if the thread is interrupted'() {
@@ -651,6 +727,28 @@ class RecurRScaleSpec extends Specification {
 
         where:
         rscale << ['', 'RSCALE=ISLAMIC;']
+    }
+
+    def 'a UTC instant has the date of the default time zone with relaxed validation'() {
+        given:
+        def defaultZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone(zone))
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION, true)
+        def seed = Instant.parse('2025-01-01T09:00:00Z')
+
+        expect: 'the first days of the months from Rajab to Shawwal 1446'
+        new Recur<Instant>('RSCALE=ISLAMIC;FREQ=DAILY;BYMONTHDAY=1').getDates(seed, seed, seed + Duration.ofDays(90))
+                *.toString() == expected.collect { it + 'T09:00:00Z' }
+
+        cleanup:
+        CompatibilityHints.clearHintEnabled(CompatibilityHints.KEY_RELAXED_VALIDATION)
+        TimeZone.setDefault(defaultZone)
+
+        where:
+        zone               | expected
+        'UTC'              | ['2025-01-01', '2025-01-31', '2025-03-01', '2025-03-30']
+        // 23:00 on the day before
+        'Pacific/Honolulu' | ['2025-01-02', '2025-02-01', '2025-03-02', '2025-03-31']
     }
 
     def 'BYHOUR expands each date and BYSETPOS selects from them'() {
