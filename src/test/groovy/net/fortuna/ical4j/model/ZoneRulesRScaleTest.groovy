@@ -356,4 +356,23 @@ END:VEVENT
             }
         }
     }
+
+    def 'the first of two observances that change the standard offset on the same future date applies'() {
+        given: 'two observances that do not change the wall offset, with a date at the same instant in ten years'
+        def date = LocalDate.now().plusYears(10)
+        def timeZone = timeZone(*[['+0100', '20000101T000000', 'T010000'], ['+0200', '19900101T000000', 'T020000']]
+                .collect { offset, start, time -> """BEGIN:STANDARD
+DTSTART:$start
+TZOFFSETFROM:$offset
+TZOFFSETTO:$offset
+RDATE:${basic(date)}$time
+END:STANDARD
+""".toString() })
+        def rules = new ZoneRulesBuilder().vTimeZone(timeZone).build()
+        def instant = date.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+
+        expect:
+        timeZone.getApplicableObservance(instant) == timeZone.observances.first()
+        rules.getStandardOffset(instant) == ZoneOffset.ofHours(1)
+    }
 }
