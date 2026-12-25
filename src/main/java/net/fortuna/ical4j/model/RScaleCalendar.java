@@ -56,8 +56,6 @@ abstract class RScaleCalendar {
      */
     private static final RScaleCalendar ISLAMIC_TBLA = new TabularHijri(LocalDate.of(622, 7, 18));
 
-    private static final RScaleCalendar ISLAMIC_UMALQURA = new UmmAlQura();
-
     private static final RScaleCalendar COPTIC = new Coptic();
 
     /**
@@ -89,7 +87,7 @@ abstract class RScaleCalendar {
         }
         switch (rscale) {
             case ISLAMIC:
-            case ISLAMIC_UMALQURA: return ISLAMIC_UMALQURA;
+            case ISLAMIC_UMALQURA: return UmmAlQura.INSTANCE;
             case ISLAMIC_CIVIL: return ISLAMIC_CIVIL;
             case ISLAMIC_TBLA: return ISLAMIC_TBLA;
             case COPTIC: return COPTIC;
@@ -195,8 +193,14 @@ abstract class RScaleCalendar {
     /**
      * The Umm al-Qura calendar for the years java.time has data for (AH 1300 to 1600), and the civil calendar, which
      * it meets without a gap or an overlap, for other years.
+     * <p>
+     * HijrahChronology reads its data from a resource of the JDK the first time it is used, and a native image may not
+     * have it. So the instance is here, and not with the other calendars, to load this class only for the rules that
+     * need it.
      */
     private static final class UmmAlQura extends RScaleCalendar {
+
+        private static final RScaleCalendar INSTANCE = new UmmAlQura();
 
         private static final ValueRange YEARS = HijrahChronology.INSTANCE.range(ChronoField.YEAR);
 

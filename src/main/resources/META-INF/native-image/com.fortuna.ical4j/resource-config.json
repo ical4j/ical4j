@@ -2,6 +2,9 @@
   "resources": [
       {
         "pattern": "net/fortuna/ical4j/model/tz\\.alias"
+      },
+      {
+        "pattern": "java/time/chrono/hijrah-config-.*\\.properties"
       }
   ]
 }
