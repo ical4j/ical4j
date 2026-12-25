@@ -15,4 +15,4 @@
 
 ## 4. Land
 
-- [ ] 4.1 PR against `develop` referencing #668, with a "Changed" release note for 4.6.
+- [x] 4.1 PR against `develop` referencing #668, with a release note for 4.6. **PR #1046.**

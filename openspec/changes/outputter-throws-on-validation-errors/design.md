@@ -1,6 +1,6 @@
 ## Context
 
-`CalendarOutputter.output(Calendar, Writer)` calls `calendar.validate()` when validating. In 3.x that call threw on failure. In 4.x it returns a `ValidationResult`, and since 667ab945e the outputter logs `result` at WARN when `hasErrors()` and writes regardless.
+`CalendarOutputter.output(Calendar, Writer)` calls `calendar.validate()` when validating. Up to 3.2.12 that call threw on failure. In 4.x it returns a `ValidationResult`, and since 667ab945e the outputter logs `result` at WARN when `hasErrors()` and writes regardless.
 
 ## Goals / Non-Goals
 
@@ -24,4 +24,4 @@ Validate before opening the `FoldingWriter`, so a rejected calendar writes nothi
 
 ### D3. Keep the no-argument constructor validating
 
-It has always validated, and the Javadoc for 3.x and 4.x describes it as validating. Making it non-validating would hide the errors the change is meant to surface. The release note points to `CalendarOutputter(false)` and the relaxed hint for code that relied on the warning.
+It has always validated, and its Javadoc has always described it as validating. Making it non-validating would hide the errors the change is meant to surface. The release note points to `CalendarOutputter(false)` and the relaxed hint for code that relied on the warning.

@@ -1,8 +1,8 @@
 ## Why
 
-`CalendarOutputter` is validating by default, and its Javadoc says `output` throws `ValidationException` "where calendar validation fails". Since 667ab945e (2023), when `Calendar.validate()` changed to return a `ValidationResult` instead of throwing, the outputter only logs a warning and writes the calendar anyway (issue #668).
+`CalendarOutputter` is validating by default, and its Javadoc says `output` throws `ValidationException` "where calendar validation fails". Since 667ab945e (2023, released in 3.2.13 and 4.0.0), when `Calendar.validate()` changed to return a `ValidationResult` instead of throwing, the outputter only logs a warning and writes the calendar anyway (issue #668).
 
-So a validating outputter no longer catches anything. The reporter in #668 wrote an event with no `UID` and an alarm with no `ACTION` through `new CalendarOutputter(true)`. ical4j logged both errors and wrote the file, and Nextcloud then rejected it on import. The constructor argument and the Javadoc both promise the check that ical4j 3.x made.
+So a validating outputter no longer catches anything. The reporter in #668 wrote an event with no `UID` and an alarm with no `ACTION` through `new CalendarOutputter(true)`. ical4j logged both errors and wrote the file, and Nextcloud then rejected it on import. The constructor argument and the Javadoc both promise the check that ical4j made up to 3.2.12.
 
 ## What Changes
 
