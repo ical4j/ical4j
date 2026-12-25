@@ -41,7 +41,9 @@ import spock.lang.Specification
 
 import java.time.*
 import java.time.chrono.HijrahDate
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoField
+import java.time.temporal.TemporalAdjusters
 import java.time.zone.ZoneRules
 
 /**
@@ -91,6 +93,14 @@ ${components}END:VCALENDAR
 
     static LocalDate hijri(int year, int month, int day) {
         LocalDate.from(HijrahDate.of(year, month, day))
+    }
+
+    static LocalDate lastSunday(int year, int month) {
+        LocalDate.of(year, month, 1).with(TemporalAdjusters.lastInMonth(DayOfWeek.SUNDAY))
+    }
+
+    static String basic(LocalDate date) {
+        date.format(DateTimeFormatter.BASIC_ISO_DATE)
     }
 
     def 'a zone with a break in Ramadan has it in every year'() {
@@ -248,43 +258,58 @@ END:VEVENT
                 (start.year..<lastYear).collect { LocalDate.of(it, 1, 1) }).sort()
     }
 
-    def 'an observance that recurs more often than yearly keeps its past onsets: #standard'() {
-        given:
-        def rules = rules(observance('STANDARD', '20190506T030000', "RRULE:$standard"),
-                observance('DAYLIGHT', daylightStart, "RRULE:$daylight"))
+    def 'an observance that recurs more often than yearly keeps its past onsets: #frequency'() {
+        given: 'a standard time from the first Monday in Ramadan, since five years ago'
+        def thisYear = HijrahDate.now().get(ChronoField.YEAR)
+        def standardStart = hijri(thisYear - 5, 9, 1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
+        def daylightStart = hijri(thisYear - 5, 10, 1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
+        def rules = rules(observance('STANDARD', "${basic(standardStart)}T030000",
+                "RRULE:RSCALE=ISLAMIC;FREQ=$frequency;BYMONTH=9;BYDAY=MO"),
+                observance('DAYLIGHT', "${basic(daylightStart)}T020000",
+                        "RRULE:RSCALE=ISLAMIC;FREQ=$frequency;BYMONTH=10;BYDAY=MO"))
 
         expect: 'the days in Ramadan and those after it'
-        ['2024-03-20', '2025-03-10', '2026-03-01'].collect { hoursAt(rules, LocalDate.parse(it)) } == [0, 0, 0]
-        ['2024-05-20', '2025-05-10', '2026-05-01'].collect { hoursAt(rules, LocalDate.parse(it)) } == [1, 1, 1]
+        (thisYear - 4..thisYear - 1).each { year ->
+            assert [hijri(year, 9, 15), hijri(year, 11, 15)].collect { hoursAt(rules, it) } == [0, 1]
+        }
 
         where:
-        standard                                          | daylightStart     | daylight
-        RAMADAN.replace('YEARLY', 'DAILY')                | '20190604T020000' | SHAWWAL.replace('YEARLY', 'DAILY')
-        'RSCALE=ISLAMIC;FREQ=WEEKLY;BYMONTH=9;BYDAY=MO'   | '20190603T020000' | 'RSCALE=ISLAMIC;FREQ=WEEKLY;BYMONTH=10;BYDAY=MO'
+        frequency << ['DAILY', 'WEEKLY']
     }
 
     def 'a Gregorian summer time with monthly rules keeps its past onsets'() {
-        given:
-        def lastSunday = 'BYDAY=SU;BYMONTHDAY=25,26,27,28,29,30,31'
-        def rules = rules(observance('DAYLIGHT', '19700329T020000', "RRULE:FREQ=MONTHLY;BYMONTH=3;$lastSunday"),
-                observance('STANDARD', '19701025T030000', "RRULE:FREQ=MONTHLY;BYMONTH=10;$lastSunday"),
-                observance('STANDARD', '20190506T030000', "RRULE:$RAMADAN"),
-                observance('DAYLIGHT', '20190604T020000', "RRULE:$SHAWWAL"))
+        given: 'a summer time since 20 years ago, and a break in Ramadan since three'
+        def year = LocalDate.now().year - 20
+        def ramadan = HijrahDate.now().get(ChronoField.YEAR) - 3
+        def sundays = 'BYDAY=SU;BYMONTHDAY=25,26,27,28,29,30,31'
+        def rules = rules(observance('DAYLIGHT', "${basic(lastSunday(year, 3))}T020000",
+                "RRULE:FREQ=MONTHLY;BYMONTH=3;$sundays"),
+                observance('STANDARD', "${basic(lastSunday(year, 10))}T030000",
+                        "RRULE:FREQ=MONTHLY;BYMONTH=10;$sundays"),
+                observance('STANDARD', "${basic(hijri(ramadan, 9, 1))}T030000", "RRULE:$RAMADAN"),
+                observance('DAYLIGHT', "${basic(hijri(ramadan, 10, 1))}T020000", "RRULE:$SHAWWAL"))
 
-        expect:
-        ['1980-01-01', '1980-07-01', '2015-07-01', '2015-12-01', '2017-07-01']
-                .collect { hoursAt(rules, LocalDate.parse(it)) } == [0, 1, 1, 0, 1]
+        expect: 'the summer time in the years before the first break'
+        (year + 1..year + 15).each { summer ->
+            assert [LocalDate.of(summer, 1, 1), LocalDate.of(summer, 7, 1), LocalDate.of(summer, 12, 1)]
+                    .collect { hoursAt(rules, it) } == [0, 1, 0]
+        }
     }
 
     def 'only the second rule of each observance is in a Hijri calendar'() {
-        given: 'a standard time in August and in Ramadan, which ends on 2027-03-08 and 2028-02-25'
-        def rules = rules(observance('STANDARD', '20190506T030000', 'RRULE:FREQ=YEARLY;BYMONTH=8;BYMONTHDAY=1',
-                "RRULE:$RAMADAN"), observance('DAYLIGHT', '20190604T020000', 'RRULE:FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=1',
-                "RRULE:$SHAWWAL"))
+        given: 'a standard time in Ramadan, and in a Gregorian month about half a year after the next ones'
+        def year = HijrahDate.now().get(ChronoField.YEAR) + 1
+        def month = hijri(year, 9, 1).plusMonths(5).withDayOfMonth(1)
+        def nextMonth = month.plusMonths(1)
+        def rules = rules(observance('STANDARD', '20190506T030000',
+                "RRULE:FREQ=YEARLY;BYMONTH=$month.monthValue;BYMONTHDAY=1", "RRULE:$RAMADAN"),
+                observance('DAYLIGHT', '20190604T020000',
+                        "RRULE:FREQ=YEARLY;BYMONTH=$nextMonth.monthValue;BYMONTHDAY=1", "RRULE:$SHAWWAL"))
 
-        expect:
-        ['2027-02-07', '2027-02-08', '2027-03-08', '2027-03-11', '2027-08-15', '2027-09-15', '2028-01-27', '2028-01-28',
-         '2028-02-26', '2028-08-15', '2028-09-15'].collect { hoursAt(rules, LocalDate.parse(it)) } ==
-                [1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1]
+        expect: 'the days on both sides of each change'
+        [[hijri(year, 9, 1), hijri(year, 10, 1)], [month, nextMonth], [hijri(year + 1, 9, 1), hijri(year + 1, 10, 1)]]
+                .each { start, end ->
+            assert [start.minusDays(1), start, end.minusDays(1), end].collect { hoursAt(rules, it) } == [1, 0, 0, 1]
+        }
     }
 }
