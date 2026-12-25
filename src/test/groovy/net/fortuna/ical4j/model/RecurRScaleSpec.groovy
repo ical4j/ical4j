@@ -294,6 +294,16 @@ END:VCALENDAR
                 '2030-12-31')*.toString() == ['2025-06-26', '2027-06-06', '2029-05-14']
     }
 
+    def 'BYDAY can have several offsets for the same day: #rule'() {
+        expect:
+        dates("RSCALE=ISLAMIC;$rule", '2025-01-01', end)*.toString() == expected
+
+        where: 'Rajab 1446 starts on 1 January and Shaban on 31 January 2025, and 1447 on 26 June 2025'
+        rule                              | end          | expected
+        'FREQ=MONTHLY;BYDAY=1FR,-1FR'     | '2025-02-28' | ['2025-01-03', '2025-01-24', '2025-01-31', '2025-02-28']
+        'FREQ=YEARLY;BYDAY=1FR,20FR,-1FR' | '2026-12-31' | ['2025-06-20', '2025-06-27', '2025-11-07', '2026-06-12', '2026-06-19', '2026-10-30']
+    }
+
     @Timeout(20)
     def 'the time to search does not depend on the number of BYDAY values'() {
         given: 'weeks that no year or month has'
