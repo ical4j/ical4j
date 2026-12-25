@@ -279,10 +279,18 @@ public class RecurrenceSet<T extends Temporal> extends TreeSet<Period<T>> {
         private static IntSummaryStatistics offsetsBetween(ZoneRules rules, Instant from, Instant to) {
             IntSummaryStatistics offsets = new IntSummaryStatistics();
             offsets.accept(rules.getOffset(from).getTotalSeconds());
-            for (ZoneOffsetTransition change = rules.nextTransition(from);
+            Instant cursor = from;
+            for (ZoneOffsetTransition change = rules.nextTransition(cursor);
                     change != null && !change.getInstant().isAfter(to);
-                    change = rules.nextTransition(change.getInstant())) {
+                    change = rules.nextTransition(cursor)) {
+                if (!change.getInstant().isAfter(cursor)) {
+                    // Rules built from a VTIMEZONE can return the same transition again, e.g. for two onsets at
+                    // one instant or a yearly change at midnight on 1 January. Stop rather than loop forever
+                    // (GHSA-fphm-m8hv-mwrh): the caller then falls back to the widest search start.
+                    throw new DateTimeException("Zone rules do not advance past " + cursor);
+                }
                 offsets.accept(change.getOffsetAfter().getTotalSeconds());
+                cursor = change.getInstant();
             }
             return offsets;
         }
