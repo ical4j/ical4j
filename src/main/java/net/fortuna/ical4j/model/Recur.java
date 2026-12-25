@@ -193,6 +193,11 @@ public class Recur<T extends Temporal> implements Serializable {
 
     private static final String SKIP = "SKIP";
 
+    /**
+     * The values of the RSCALE rule part (RFC 7529 section 4.1).
+     * <p>A rule with one of the Hijri (ISLAMIC) values or {@link #COPTIC} is calculated in that calendar. The other
+     * values are accepted, but their rules are calculated in the ISO calendar.</p>
+     */
     public enum RScale {
 
         JAPANESE("Japanese"),
@@ -762,7 +767,8 @@ public class Recur<T extends Temporal> implements Serializable {
 
     /**
      *
-     * @return leap month skip behaviour.
+     * @return what happens to a leap month, or a day of the month, that doesn't exist in a year or month. In a Hijri
+     * or the Coptic calendar (see {@link RScale}) it also applies to a day of the year.
      */
     public @Nullable Skip getSkip() {
         return skip;
@@ -1126,10 +1132,11 @@ public class Recur<T extends Temporal> implements Serializable {
      *
      * <p>For a {@link ZonedDateTime} seed, a candidate whose local date-time falls in a daylight-saving overlap
      * (the hour that occurs twice when clocks go back) is resolved to the earlier offset, i.e. the offset in force
-     * before the transition, as required by RFC 5545 §3.3.5. This is applied here, once, because every candidate
-     * produced by the frequency increment and the BY* rules passes through this method. It is not applied to an
-     * HOURLY, MINUTELY or SECONDLY rule, whose increments are elapsed time rather than a local time named by the
-     * rule, so the second instance of a repeated hour is a separate occurrence.</p>
+     * before the transition, as required by RFC 5545 §3.3.5. This is applied once, in {@link #applyTimeRules},
+     * because every candidate passes through that method: those produced by the frequency increment and the BY*
+     * rules here, and those of {@link #getRScaleCandidates}. It is not applied to an HOURLY, MINUTELY or SECONDLY
+     * rule, whose increments are elapsed time rather than a local time named by the rule, so the second instance of
+     * a repeated hour is a separate occurrence.</p>
      *
      * @param date  the seed date
      * @return a List of Temporal of the same type as the seed date

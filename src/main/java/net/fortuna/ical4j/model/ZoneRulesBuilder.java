@@ -42,11 +42,12 @@ public class ZoneRulesBuilder {
     private static final Logger LOG = LoggerFactory.getLogger(ZoneRulesBuilder.class);
 
     /**
-     * Upper bound on the historical transition onsets collected from all the observances of one VTIMEZONE. Each
+     * Upper bound on the transition onsets collected from all the observances of one VTIMEZONE: the historical ones,
+     * and those of the {@link #RSCALE_TRANSITION_YEARS} for a zone that recurs in a Hijri or Coptic calendar. Each
      * observance is bounded on its own (see {@link Observance#getRecurrenceOnsets}), but a definition may hold any
      * number of observances, and the transitions are retained in the zone rules. A full-history definition has a
      * few hundred transitions and one written from 1601 (Microsoft Outlook) under a thousand; once this is reached
-     * the remaining observances are left out of the historical transitions.
+     * the remaining observances are left out of the explicit transitions.
      */
     static final int MAX_TRANSITION_ONSETS = 10 * Observance.MAX_RECURRENCE_ONSETS;
 
@@ -153,7 +154,7 @@ public class ZoneRulesBuilder {
 
                 final OffsetDateTime seed = startDate.atOffset(offset);
                 final OffsetDateTime limit = periodEnd.atOffset(offset);
-                // Bound the expansion: a real observance recurs yearly, so the window [DTSTART, now]
+                // Bound the expansion: a real observance recurs yearly, so the window [DTSTART, periodEnd]
                 // yields at most a few hundred onsets, while a crafted sub-yearly frequency (e.g.
                 // FREQ=HOURLY) with an early DTSTART would otherwise expand to millions from a few
                 // hundred bytes of parsed calendar data. The observance applies one budget to all of its
