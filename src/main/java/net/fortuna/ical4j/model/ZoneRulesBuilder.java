@@ -8,6 +8,7 @@ import net.fortuna.ical4j.model.property.RDate;
 import net.fortuna.ical4j.model.property.RRule;
 import net.fortuna.ical4j.model.property.TzOffsetFrom;
 import net.fortuna.ical4j.model.property.TzOffsetTo;
+import net.fortuna.ical4j.transform.recurrence.Frequency;
 import net.fortuna.ical4j.util.CompatibilityHints;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -31,6 +32,10 @@ import static net.fortuna.ical4j.model.Property.TZOFFSETFROM;
 
 /**
  * Construct a {@link java.time.zone.ZoneRules} instance from a {@link net.fortuna.ical4j.model.component.VTimeZone}.
+ * <p>
+ * If an observance of the zone recurs in a Hijri or Coptic calendar (RFC 7529 RSCALE), the coming changes of the zone
+ * are only calculated for rules with FREQ=YEARLY, and for about 100 years. After that there are no more changes, not
+ * even of a Gregorian summer time in the same zone, and the last offset stays in force.
  */
 public class ZoneRulesBuilder {
 
@@ -82,11 +87,12 @@ public class ZoneRulesBuilder {
     }
 
     /**
-     * Build the wall transitions until the specified time and record the standard offset at each STANDARD onset.
+     * Build the wall transitions until now, or for some coming years too, and record the standard offset at each
+     * STANDARD onset.
      */
     private List<ZoneOffsetTransition> buildWallOffsetTransitions(List<Observance> observances,
                                                                   Map<Instant, ZoneOffset> standardOffsets,
-                                                                  LocalDateTime end) {
+                                                                  int comingYears) {
         List<ZoneOffsetTransition> transitions = new ArrayList<>();
         // Fixed standard offsets need no history, including fixed zones with a single no-op observance.
         boolean varyingStandardOffset = observances.stream()
@@ -124,7 +130,10 @@ public class ZoneRulesBuilder {
                 } else {
                     startDate = (LocalDateTime) start.getDate();
                 }
-                LocalDateTime periodEnd = end;
+                // other frequencies could exceed the limits below with the coming years, and lose their past..
+                final boolean yearly = observance.<RRule<?>>getProperties(Property.RRULE).stream()
+                        .allMatch(rrule -> rrule.getRecur().getFrequency() == Frequency.YEARLY);
+                LocalDateTime periodEnd = LocalDateTime.now().plusYears(yearly ? comingYears : 0);
                 if (periodEnd.isBefore(startDate)) {
                     periodEnd = startDate.plusYears(5);
                 }
@@ -455,7 +464,7 @@ public class ZoneRulesBuilder {
         var standardOffsets = new TreeMap<Instant, ZoneOffset>();
         List<ZoneOffsetTransition> offsetTransitions =
                 buildWallOffsetTransitions(timeZone.getObservances(), standardOffsets,
-                        LocalDateTime.now().plusYears(recursInRScale ? RSCALE_TRANSITION_YEARS : 0));
+                        recursInRScale ? RSCALE_TRANSITION_YEARS : 0);
         Collections.sort(offsetTransitions);
         ZoneOffset initialStandardOffset = standardOffsets.isEmpty()
                 ? standardOffset : standardOffsets.firstEntry().getValue();
