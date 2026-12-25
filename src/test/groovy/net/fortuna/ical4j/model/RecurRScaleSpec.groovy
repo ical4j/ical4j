@@ -817,4 +817,31 @@ END:VCALENDAR
                 .getDates(seed, seed, seed.plusYears(3))*.toLocalDateTime()*.toString() ==
                 ['2025-03-01T04:00', '2025-03-02T18:00', '2026-02-18T04:00']
     }
+
+    def 'RSCALE=#rscale;FREQ=YEARLY accepts #part and rejects #invalid, as the Umm al-Qura calendar'() {
+        when:
+        new Recur<LocalDate>("RSCALE=$rscale;FREQ=YEARLY;$part".toString())
+
+        then:
+        noExceptionThrown()
+
+        when:
+        new Recur<LocalDate>("RSCALE=ISLAMIC-UMALQURA;FREQ=YEARLY;$invalid".toString())
+
+        then:
+        def expected = thrown(IllegalArgumentException)
+
+        when:
+        new Recur<LocalDate>("RSCALE=$rscale;FREQ=YEARLY;$invalid".toString())
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message == expected.message
+
+        where:
+        [rscale, [part, invalid]] << [['ISLAMIC-CIVIL', 'ISLAMIC-TBLA'],
+                                      [['BYMONTHDAY=-30,30', 'BYMONTHDAY=31'], ['BYYEARDAY=-355,355', 'BYYEARDAY=356'],
+                                       ['BYSETPOS=-355,355', 'BYSETPOS=356'], ['BYWEEKNO=-53,53', 'BYWEEKNO=54'],
+                                       ['BYMONTH=1,12', 'BYMONTH=13'], ['BYHOUR=0,23', 'BYHOUR=24']]].combinations()
+    }
 }
