@@ -7,6 +7,8 @@ import spock.lang.Specification
 import spock.lang.Timeout
 
 import java.time.*
+import java.time.zone.ZoneOffsetTransitionRule
+import java.time.zone.ZoneRules
 
 /**
  * Rules calculated in the Hijri and Coptic calendars (RFC 7529).
@@ -602,6 +604,30 @@ END:VCALENDAR
 
         where:
         part << ['', ';BYHOUR=23']
+    }
+
+    @Timeout(30)
+    def 'an hourly rule is searched past a yearly clock change at the start of a year'() {
+        given: 'a zone with summer time from October until 1 January'
+        def winter = ZoneOffsetTransitionRule.of(java.time.Month.JANUARY, 1, null, LocalTime.MIDNIGHT, false,
+                ZoneOffsetTransitionRule.TimeDefinition.WALL, ZoneOffset.UTC, ZoneOffset.ofHours(1), ZoneOffset.UTC)
+        def summer = ZoneOffsetTransitionRule.of(java.time.Month.OCTOBER, 1, null, LocalTime.of(2, 0), false,
+                ZoneOffsetTransitionRule.TimeDefinition.WALL, ZoneOffset.UTC, ZoneOffset.UTC, ZoneOffset.ofHours(1))
+        def rules = ZoneRules.of(ZoneOffset.UTC, ZoneOffset.UTC, [],
+                [summer.createTransition(2023), winter.createTransition(2024)], [winter, summer])
+        def pool = ZoneRulesProviderImpl.INSTANCE.zoneIdPool
+        def zoneRules = [:]
+        def registry = Stub(TimeZoneRegistry) { getZoneRules() >> zoneRules }
+        def zoneId = pool.allocate(registry)
+        zoneRules[zoneId] = rules
+        def seed = LocalDateTime.of(2024, 12, 20, 9, 0).atZone(ZoneId.of(zoneId))
+
+        expect: '1 Ramadan 1446 is on 2025-03-01'
+        new Recur<ZonedDateTime>('RSCALE=ISLAMIC;FREQ=HOURLY;BYMONTH=9;BYMONTHDAY=1;BYHOUR=9;COUNT=1')
+                .getDates(seed, seed, seed.plusYears(1))*.toLocalDateTime() == [LocalDateTime.of(2025, 3, 1, 9, 0)]
+
+        cleanup:
+        pool.release(zoneId)
     }
 
     def 'a search includes a date earlier in the period than the time of the seed: #rule'() {

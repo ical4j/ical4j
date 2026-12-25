@@ -339,9 +339,16 @@ final class RScalePeriods<T extends Temporal> {
         return day.isSupported(ChronoField.NANO_OF_DAY) ? (D) day.with(ChronoField.NANO_OF_DAY, 0) : day;
     }
 
+    /**
+     * The next clock change in the zone of a date, or null if there is none that is later than the date.
+     */
     private static @Nullable ZoneOffsetTransition nextClockChange(Temporal date) {
-        return date instanceof ZonedDateTime
-                ? ((ZonedDateTime) date).getZone().getRules().nextTransition(((ZonedDateTime) date).toInstant()) : null;
+        if (!(date instanceof ZonedDateTime)) {
+            return null;
+        }
+        final Instant instant = ((ZonedDateTime) date).toInstant();
+        final ZoneOffsetTransition change = ((ZonedDateTime) date).getZone().getRules().nextTransition(instant);
+        return change != null && change.getInstant().isAfter(instant) ? change : null;
     }
 
     /**
