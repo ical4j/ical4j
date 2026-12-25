@@ -49,8 +49,10 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
 import java.time.zone.ZoneOffsetTransition;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
@@ -107,7 +109,11 @@ final class RScalePeriods<T extends Temporal> {
 
     private final Set<Integer> monthDays;
 
-    private final Set<WeekDay> weekDays;
+    /**
+     * The offsets of each day of BYDAY, zero for a day without one. A day is looked up here for every day of a search,
+     * and the number of offsets isn't limited.
+     */
+    private final Map<DayOfWeek, Set<Integer>> weekDays;
 
     private final Set<Integer> hours;
 
@@ -129,7 +135,13 @@ final class RScalePeriods<T extends Temporal> {
         this.weekNos = new HashSet<>(recur.getWeekNoList());
         this.yearDays = new HashSet<>(recur.getYearDayList());
         this.monthDays = new HashSet<>(recur.getMonthDayList());
-        this.weekDays = new HashSet<>(recur.getDayList());
+        this.weekDays = new EnumMap<>(DayOfWeek.class);
+        for (WeekDay weekDay : recur.getDayList()) {
+            final DayOfWeek dayOfWeek = WeekDay.getDayOfWeek(weekDay);
+            if (dayOfWeek != null) {
+                weekDays.computeIfAbsent(dayOfWeek, day -> new HashSet<>()).add(weekDay.getOffset());
+            }
+        }
         this.hours = new HashSet<>(recur.getHourList());
         // RFC5545 3.3.10: the default value of WKST is MO
         final DayOfWeek wkst = WeekDay.getDayOfWeek(recur.getWeekStartDay());
@@ -611,10 +623,7 @@ final class RScalePeriods<T extends Temporal> {
      */
     private boolean isInWeekDays(long epochDay, long seedDay) {
         final DayOfWeek dayOfWeek = dayOfWeek(epochDay);
-        if (weekDays.isEmpty()) {
-            return dayOfWeek == dayOfWeek(seedDay);
-        }
-        return weekDays.stream().anyMatch(day -> WeekDay.getDayOfWeek(day) == dayOfWeek);
+        return weekDays.isEmpty() ? dayOfWeek == dayOfWeek(seedDay) : weekDays.containsKey(dayOfWeek);
     }
 
     private boolean isWeekDayOfMonth(long epochDay) {
@@ -637,11 +646,9 @@ final class RScalePeriods<T extends Temporal> {
      * Whether a day is one of BYDAY, with offsets that count within the month or year it has the position in.
      */
     private boolean isWeekDay(long epochDay, int position, int length) {
-        final DayOfWeek dayOfWeek = dayOfWeek(epochDay);
-        final int offset = (position - 1) / 7 + 1;
-        final int offsetFromEnd = -((length - position) / 7 + 1);
-        return weekDays.stream().filter(day -> WeekDay.getDayOfWeek(day) == dayOfWeek).mapToInt(WeekDay::getOffset)
-                .anyMatch(value -> value == 0 || value == offset || value == offsetFromEnd);
+        final Set<Integer> offsets = weekDays.get(dayOfWeek(epochDay));
+        return offsets != null && (offsets.contains(0) || offsets.contains((position - 1) / 7 + 1)
+                || offsets.contains(-((length - position) / 7 + 1)));
     }
 
     /**
