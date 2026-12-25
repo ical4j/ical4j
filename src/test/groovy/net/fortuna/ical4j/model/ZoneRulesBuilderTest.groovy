@@ -633,4 +633,23 @@ END:VCALENDAR\r
         rules.transitions.size() <= ZoneRulesBuilder.MAX_TRANSITION_ONSETS +
                 net.fortuna.ical4j.model.component.Observance.MAX_RECURRENCE_ONSETS
     }
+
+    def 'the first of two standard offsets with an onset at the same instant applies'() {
+        given: 'two observances that both start at the start of 2000'
+        def observances = ['+0100', '+0200'].collect {
+            "BEGIN:STANDARD\r\nDTSTART:20000101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:${it}\r\nEND:STANDARD\r\n"
+        }.join()
+        def calendar = new CalendarBuilder().build(new StringReader(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Same\r\n" +
+                        "${observances}END:VTIMEZONE\r\nEND:VCALENDAR\r\n"))
+
+        when: 'zone rules are built'
+        def rules = new ZoneRulesBuilder().vTimeZone(calendar.getComponent('VTIMEZONE').get()).build()
+
+        then: 'the wall offset and the standard offset are both those of the first observance'
+        def instant = Instant.parse('2000-06-01T00:00:00Z')
+        rules.transitions.size() == 1
+        rules.getOffset(instant) == ZoneOffset.ofHours(1)
+        rules.getStandardOffset(instant) == ZoneOffset.ofHours(1)
+    }
 }

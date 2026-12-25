@@ -171,7 +171,7 @@ public class ZoneRulesBuilder {
                             onsets.add(d);
                         } else if (recordStandardOffset && !wallOffsetChanges) {
                             // An explicit future standard-offset designation need not move the wall clock.
-                            standardOffsets.put(d.toInstant(offset), next);
+                            standardOffsets.putIfAbsent(d.toInstant(offset), next);
                         }
                     });
                 }
@@ -179,7 +179,7 @@ public class ZoneRulesBuilder {
                 onsetCount += onsets.size();
                 for (LocalDateTime onset : onsets) {
                     if (recordStandardOffset) {
-                        standardOffsets.put(onset.toInstant(offset), next);
+                        standardOffsets.putIfAbsent(onset.toInstant(offset), next);
                     }
                     if (wallOffsetChanges) {
                         transitions.add(ZoneOffsetTransition.of(onset, offset, next));
@@ -466,6 +466,9 @@ public class ZoneRulesBuilder {
                 buildWallOffsetTransitions(timeZone.getObservances(), standardOffsets,
                         recursInRScale ? RSCALE_TRANSITION_YEARS : 0);
         Collections.sort(offsetTransitions);
+        // one transition per instant: the first observance applies, as in VTimeZone.getApplicableObservance..
+        final Set<Instant> instants = new HashSet<>();
+        offsetTransitions.removeIf(transition -> !instants.add(transition.getInstant()));
         ZoneOffset initialStandardOffset = standardOffsets.isEmpty()
                 ? standardOffset : standardOffsets.firstEntry().getValue();
         if (!offsetTransitions.isEmpty()) {

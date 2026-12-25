@@ -246,7 +246,8 @@ END:VEVENT
         given: 'an observance that starts in two years, and one with a single date in ten'
         def start = LocalDate.now().plusYears(2)
         def date = LocalDate.now().plusYears(10).withMonth(6).withDayOfMonth(15)
-        def rules = rules(observance('STANDARD', '20190506T030000', "RRULE:$RAMADAN"),
+        // an hour later than the other onsets, as Ramadan starts on 1 January in some years
+        def rules = rules(observance('STANDARD', '20190506T040000', "RRULE:$RAMADAN"),
                 observance('DAYLIGHT', "${start.year}0101T020000", 'RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1'),
                 observance('DAYLIGHT', '20190604T020000', "RDATE:${date.year}0615T020000"))
         def lastYear = LocalDate.now().year + ZoneRulesBuilder.RSCALE_TRANSITION_YEARS
@@ -310,6 +311,49 @@ END:VEVENT
         [[hijri(year, 9, 1), hijri(year, 10, 1)], [month, nextMonth], [hijri(year + 1, 9, 1), hijri(year + 1, 10, 1)]]
                 .each { start, end ->
             assert [start.minusDays(1), start, end.minusDays(1), end].collect { hoursAt(rules, it) } == [1, 0, 0, 1]
+        }
+    }
+
+    /**
+     * Zones with a summer time and a break in Ramadan, by the instant in each of 60 coming Hijri years where the break
+     * and the summer time end together: 1 Shawwal at 02:00, which is 03:00 in summer.
+     */
+    static Map<Instant, List<String>> zonesWithEqualOnsets() {
+        def year = HijrahDate.now().get(ChronoField.YEAR)
+        (year + 1..year + 60).collectEntries {
+            def end = hijri(it, 10, 1)
+            def start = end.plusMonths(6)
+            [end.atTime(2, 0).toInstant(ZoneOffset.UTC), [
+                    observance('STANDARD', "${basic(end.minusYears(70))}T030000",
+                            "RRULE:FREQ=YEARLY;BYMONTH=$end.monthValue;BYMONTHDAY=$end.dayOfMonth"),
+                    observance('DAYLIGHT', "${basic(start.minusYears(70))}T020000",
+                            "RRULE:FREQ=YEARLY;BYMONTH=$start.monthValue;BYMONTHDAY=$start.dayOfMonth"),
+                    observance('STANDARD', "${basic(hijri(year - 5, 9, 1))}T030000", "RRULE:$RAMADAN"),
+                    observance('DAYLIGHT', "${basic(hijri(year - 5, 10, 1))}T020000", "RRULE:$SHAWWAL")]]
+        }
+    }
+
+    def 'a zone has one transition for the onsets of two observances at the same instant'() {
+        expect:
+        zonesWithEqualOnsets().each { onset, observances ->
+            def instants = rules(*observances).transitions*.instant
+            assert instants.count(onset) == 1
+            assert instants == instants.toUnique().toSorted()
+        }
+    }
+
+    def 'the first of two observances with an onset at the same instant applies until the next change'() {
+        expect: 'the observance in force, in both orders'
+        zonesWithEqualOnsets().each { onset, observances ->
+            [observances, observances.reverse()].each {
+                def timeZone = timeZone(*it)
+                def rules = new ZoneRulesBuilder().vTimeZone(timeZone).build()
+                def next = rules.nextTransition(onset.plusSeconds(1)).instant
+                [onset, onset.plusSeconds(1), next.minusSeconds(1)].each {
+                    def inForce = timeZone.getApplicableObservance(it)
+                    assert rules.getOffset(it) == ZoneOffset.ofHours(inForce.name == 'DAYLIGHT' ? 1 : 0)
+                }
+            }
         }
     }
 }
