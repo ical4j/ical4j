@@ -925,6 +925,8 @@ public class Recur<T extends Temporal> implements Serializable {
         initRules();
         requireSupportedSeed(seed);
         if (rscalePeriods != null) {
+            // the iterator would search until the rule ends, as for getNextDate..
+            Objects.requireNonNull(periodEnd, "periodEnd");
             final Iterator<T> dates = new RScaleIterator<>(this, rscalePeriods, seed, periodStart, periodEnd);
             final Stream<T> stream = StreamSupport.stream(Spliterators.spliteratorUnknownSize(dates,
                             Spliterator.ORDERED | Spliterator.DISTINCT | Spliterator.NONNULL), false)
