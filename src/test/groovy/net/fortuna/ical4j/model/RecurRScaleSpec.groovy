@@ -1,5 +1,6 @@
 package net.fortuna.ical4j.model
 
+import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.transform.recurrence.Frequency
 import net.fortuna.ical4j.util.CompatibilityHints
 import spock.lang.Specification
@@ -163,6 +164,38 @@ class RecurRScaleSpec extends Specification {
 
         where:
         rscale << ['ISLAMICC', 'islamicc']
+    }
+
+    def 'COPTIC does not depend on the context class loader'() {
+        given: 'a class loader without the classes of the application'
+        def loader = Thread.currentThread().contextClassLoader
+        Thread.currentThread().contextClassLoader = ClassLoader.platformClassLoader
+        def seed = LocalDate.of(2025, 9, 6)
+        def calendar = '''BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ical4j//test//EN
+BEGIN:VEVENT
+UID:1
+DTSTAMP:20250101T000000Z
+DTSTART;VALUE=DATE:20250906
+RRULE:RSCALE=COPTIC;FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=1
+END:VEVENT
+END:VCALENDAR
+'''.replace('\n', '\r\n')
+
+        when: 'the rule is parsed with RSCALE first and last, built and read from a calendar'
+        def rules = [new Recur<LocalDate>('RSCALE=COPTIC;FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=1'),
+                     new Recur<LocalDate>('FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=1;RSCALE=COPTIC'),
+                     new Recur.Builder<LocalDate>().rscale(Recur.RScale.COPTIC).frequency(Frequency.YEARLY)
+                             .monthList(new Month(13, false)).monthDayList(1).build(),
+                     new CalendarBuilder().build(new StringReader(calendar)).getComponents('VEVENT')[0]
+                             .getRequiredProperty('RRULE').recur]
+
+        then:
+        rules.every { it.getDates(seed, seed, LocalDate.of(2026, 12, 31))*.toString() == ['2025-09-06', '2026-09-06'] }
+
+        cleanup:
+        Thread.currentThread().contextClassLoader = loader
     }
 
     def 'an RSCALE value with an underscore or an unknown one is rejected'() {
@@ -679,6 +712,20 @@ class RecurRScaleSpec extends Specification {
 
         where:
         max << ['0', '-1']
+    }
+
+    def 'the end of the period is required, as without RSCALE: #rule'() {
+        given:
+        def seed = LocalDate.of(2025, 1, 1)
+
+        when: 'the stream is not read'
+        new Recur<LocalDate>(rule).getDatesAsStream(seed, seed, null, 1)
+
+        then:
+        thrown(NullPointerException)
+
+        where:
+        rule << ['RSCALE=ISLAMIC;FREQ=DAILY', 'RSCALE=COPTIC;FREQ=YEARLY;COUNT=2']
     }
 
     def 'a search ends if the thread is interrupted'() {
