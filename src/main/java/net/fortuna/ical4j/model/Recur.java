@@ -767,8 +767,9 @@ public class Recur<T extends Temporal> implements Serializable {
 
     /**
      *
-     * @return what happens to a leap month, or a day of the month, that doesn't exist in a year or month. In a Hijri
-     * or the Coptic calendar (see {@link RScale}) it also applies to a day of the year.
+     * @return what happens to a leap month, or a day, that doesn't exist. In a Hijri or the Coptic calendar (see
+     * {@link RScale}) it applies to any day of the month, and to a day of the year. In the ISO calendar the only day
+     * it applies to is 29 February: others that a month or year doesn't have, such as 30 February, are omitted.
      */
     public @Nullable Skip getSkip() {
         return skip;
