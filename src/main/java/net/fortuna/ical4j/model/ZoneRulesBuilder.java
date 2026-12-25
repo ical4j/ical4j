@@ -45,6 +45,17 @@ public class ZoneRulesBuilder {
      */
     static final int MAX_TRANSITION_ONSETS = 10 * Observance.MAX_RECURRENCE_ONSETS;
 
+    /**
+     * The number of coming years that have explicit transitions if an observance recurs in a Hijri or Coptic calendar
+     * (see {@link RScaleCalendar}). Its onsets are on another Gregorian date every year, which a
+     * {@link ZoneOffsetTransitionRule} can't express. After the last transition its offset stays in force.
+     * <p>
+     * A calendar is rarely asked for dates this far ahead, even for an event that recurs for a lifetime, and with two
+     * changes a year these transitions are as many as the few hundred of a full-history definition. An observance
+     * that starts in 1601 also stays under {@link Observance#MAX_RECURRENCE_ONSETS} with them.
+     */
+    static final int RSCALE_TRANSITION_YEARS = 100;
+
     private @Nullable VTimeZone vTimeZone;
 
     public ZoneRulesBuilder vTimeZone(VTimeZone vTimeZone) {
@@ -71,10 +82,11 @@ public class ZoneRulesBuilder {
     }
 
     /**
-     * Build historical wall transitions and record the standard offset at each STANDARD onset.
+     * Build the wall transitions until the specified time and record the standard offset at each STANDARD onset.
      */
     private List<ZoneOffsetTransition> buildWallOffsetTransitions(List<Observance> observances,
-                                                                  Map<Instant, ZoneOffset> standardOffsets) {
+                                                                  Map<Instant, ZoneOffset> standardOffsets,
+                                                                  LocalDateTime end) {
         List<ZoneOffsetTransition> transitions = new ArrayList<>();
         // Fixed standard offsets need no history, including fixed zones with a single no-op observance.
         boolean varyingStandardOffset = observances.stream()
@@ -112,7 +124,7 @@ public class ZoneRulesBuilder {
                 } else {
                     startDate = (LocalDateTime) start.getDate();
                 }
-                LocalDateTime periodEnd = LocalDateTime.now();
+                LocalDateTime periodEnd = end;
                 if (periodEnd.isBefore(startDate)) {
                     periodEnd = startDate.plusYears(5);
                 }
@@ -193,8 +205,7 @@ public class ZoneRulesBuilder {
         boolean allExpired = observances.stream().filter(ZoneRulesBuilder::producesTransitionRule)
                 .allMatch(obs -> {
                     RRule<?> rrule = obs.getRequiredProperty(Property.RRULE);
-                    Temporal until = rrule.getRecur().getUntil();
-                    return until != null && TemporalComparator.INSTANCE.compare(now, until) > 0;
+                    return isExpired(rrule.getRecur(), now);
                 });
         if (allExpired) {
             return transitionRules;
@@ -278,8 +289,7 @@ public class ZoneRulesBuilder {
             if (rrule.isEmpty() || offsetTo.isEmpty() || producesTransitionRule(obs)) {
                 return false;
             }
-            Temporal until = rrule.get().getRecur().getUntil();
-            return (until == null || TemporalComparator.INSTANCE.compare(now, until) <= 0)
+            return !isExpired(rrule.get().getRecur(), now)
                     && offsetTo.get().getOffset().equals(rule.getOffsetBefore());
         });
     }
@@ -306,7 +316,8 @@ public class ZoneRulesBuilder {
 
     /**
      * Decides whether an observance yields a yearly {@link ZoneOffsetTransitionRule} in
-     * {@link #buildTransitionRules}: it needs an RRULE with a BYMONTH, and an actual change of offset.
+     * {@link #buildTransitionRules}: it needs an RRULE with a BYMONTH, which is a month of the Gregorian calendar,
+     * and an actual change of offset.
      * Missing offset properties are treated as "no rule" rather than raising an error here; the rule
      * builder still reports them when it reads the observance.
      *
@@ -318,8 +329,21 @@ public class ZoneRulesBuilder {
         Optional<TzOffsetFrom> offsetFrom = observance.getProperty(Property.TZOFFSETFROM);
         Optional<TzOffsetTo> offsetTo = observance.getProperty(Property.TZOFFSETTO);
         return rrule.isPresent() && !rrule.get().getRecur().getMonthList().isEmpty()
+                && !isCalculatedInRScale(rrule.get().getRecur())
                 && offsetFrom.isPresent() && offsetTo.isPresent()
                 && !offsetFrom.get().getOffset().equals(offsetTo.get().getOffset());
+    }
+
+    /**
+     * Decides whether the months and days of a rule are those of a Hijri or Coptic calendar.
+     */
+    private static boolean isCalculatedInRScale(Recur<?> recur) {
+        return RScaleCalendar.of(recur.getRScale()) != null;
+    }
+
+    private static boolean isExpired(Recur<?> recur, Instant now) {
+        final Temporal until = recur.getUntil();
+        return until != null && TemporalComparator.INSTANCE.compare(now, until) > 0;
     }
 
     /**
@@ -423,9 +447,15 @@ public class ZoneRulesBuilder {
         var standardOffset = offsetTo.getOffset();
         var wallOffset = offsetTo.getOffset();
 
+        // yearly rules can't be combined with onsets that move through the Gregorian year..
+        final boolean recursInRScale = timeZone.getObservances().stream()
+                .flatMap(obs -> obs.<RRule<?>>getProperties(Property.RRULE).stream()).map(RRule::getRecur)
+                .anyMatch(recur -> isCalculatedInRScale(recur) && !isExpired(recur, now));
+
         var standardOffsets = new TreeMap<Instant, ZoneOffset>();
         List<ZoneOffsetTransition> offsetTransitions =
-                buildWallOffsetTransitions(timeZone.getObservances(), standardOffsets);
+                buildWallOffsetTransitions(timeZone.getObservances(), standardOffsets,
+                        LocalDateTime.now().plusYears(recursInRScale ? RSCALE_TRANSITION_YEARS : 0));
         Collections.sort(offsetTransitions);
         ZoneOffset initialStandardOffset = standardOffsets.isEmpty()
                 ? standardOffset : standardOffsets.firstEntry().getValue();
@@ -455,7 +485,8 @@ public class ZoneRulesBuilder {
         }
         latestObservances = latestObservances.stream().filter(Objects::nonNull).collect(Collectors.toList());
 
-        List<ZoneOffsetTransitionRule> transitionRules = buildTransitionRules(latestObservances, standardOffset);
+        List<ZoneOffsetTransitionRule> transitionRules = recursInRScale ? new ArrayList<>()
+                : buildTransitionRules(latestObservances, standardOffset);
 
         return ZoneRules.of(initialStandardOffset, wallOffset, standardOffsetTransitions, offsetTransitions, transitionRules);
     }
