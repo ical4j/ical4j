@@ -7,6 +7,7 @@ import spock.lang.Timeout
 import spock.lang.Unroll
 
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
@@ -280,5 +281,27 @@ class TemporalAmountAdapterTest extends Specification {
         seed                  | expected
         '2021-04-01T00:00:00' | 'P365D'
         '2020-01-01T00:00:00' | 'P366D'
+    }
+
+    def 'a date range is measured in days, whatever the length of its months'() {
+        given:
+        def first = LocalDate.parse(start)
+        def last = LocalDate.parse(end)
+
+        expect: 'both factory methods'
+        TemporalAmountAdapter.from(first, last).duration == java.time.Period.ofDays(days)
+        TemporalAmountAdapter.between(first, last).duration == java.time.Period.ofDays(days)
+
+        and: 'a string that does not depend on the seed date'
+        TemporalAmountAdapter.from(first, last).toString(LocalDateTime.parse('2021-02-01T00:00:00')) == expected
+        TemporalAmountAdapter.from(first, last).toString(LocalDateTime.parse('2021-07-01T00:00:00')) == expected
+
+        where:
+        start        | end          | days | expected
+        '2026-07-01' | '2026-07-02' | 1    | 'P1D'
+        '2026-07-01' | '2026-08-15' | 45   | 'P45D'
+        '2026-08-15' | '2026-07-01' | -45  | '-P45D'
+        '2028-02-01' | '2028-03-01' | 29   | 'P29D'
+        '2026-01-01' | '2027-01-01' | 365  | 'P365D'
     }
 }
