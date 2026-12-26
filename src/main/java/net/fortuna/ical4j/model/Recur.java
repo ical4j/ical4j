@@ -38,6 +38,7 @@ import net.fortuna.ical4j.util.Enums;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.threeten.extra.chrono.CopticChronology;
 
 import java.io.IOException;
 import java.io.Serializable;
@@ -48,6 +49,7 @@ import java.time.chrono.IsoChronology;
 import java.time.temporal.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -192,18 +194,62 @@ public class Recur<T extends Temporal> implements Serializable {
 
     private static final String SKIP = "SKIP";
 
+    /**
+     * The values of the RSCALE rule part (RFC 7529 section 4.1).
+     * <p>A rule with one of the Hijri (ISLAMIC) values or {@link #COPTIC} is calculated in that calendar. The other
+     * values are accepted, but their rules are calculated in the ISO calendar.</p>
+     */
     public enum RScale {
 
         JAPANESE("Japanese"),
         BUDDHIST("ThaiBuddhist"),
         ROC("Minguo"),
+
+        /**
+         * The Hijri calendar, which is the Umm al-Qura calendar of Saudi Arabia as in java.time.
+         * <p>Its months are calculated in advance, so a date can differ by a day or more from a calendar that
+         * follows a local sighting of the moon. Outside the years AH 1300 to 1600 (1882 to 2174), which it has data
+         * for, rules use the {@link #ISLAMIC_CIVIL} calendar.</p>
+         */
         ISLAMIC("islamic"),
+
         ISO8601("ISO"),
 
         CHINESE("ISO"),
         ETHIOPIC("Ethiopic"),
         HEBREW("ISO"),
-        GREGORIAN("ISO");
+        GREGORIAN("ISO"),
+
+        /**
+         * The Umm al-Qura calendar of Saudi Arabia, as {@link #ISLAMIC}.
+         * <p>Its months are calculated in advance, so a date can differ by a day or more from a calendar that
+         * follows a local sighting of the moon. Outside the years AH 1300 to 1600 (1882 to 2174), which it has data
+         * for, rules use the {@link #ISLAMIC_CIVIL} calendar.</p>
+         */
+        ISLAMIC_UMALQURA("Hijrah-umalqura"),
+
+        /**
+         * The arithmetic (tabular) Hijri calendar, with 11 leap years in every 30 and the civil epoch, Friday 16 July
+         * 622 in the Julian calendar. A rule can also name it ISLAMICC, which is written as ISLAMIC-CIVIL.
+         * <p>It is calculated, so a date can differ by a day or more from {@link #ISLAMIC_UMALQURA} and from a
+         * local sighting of the moon. java.time has no chronology for it: {@link #getChronology()} names the one
+         * with the same ranges of months and days.</p>
+         */
+        ISLAMIC_CIVIL("Hijrah-umalqura"),
+
+        /**
+         * The arithmetic (tabular) Hijri calendar as {@link #ISLAMIC_CIVIL}, but with the astronomical epoch,
+         * Thursday 15 July 622 in the Julian calendar, so that every date is a day earlier.
+         * <p>It is calculated, so a date can differ by a day or more from {@link #ISLAMIC_UMALQURA} and from a
+         * local sighting of the moon. java.time has no chronology for it: {@link #getChronology()} names the one
+         * with the same ranges of months and days.</p>
+         */
+        ISLAMIC_TBLA("Hijrah-umalqura"),
+
+        /**
+         * The Coptic calendar, with twelve months of 30 days and a thirteenth of 5 days, or 6 in a leap year.
+         */
+        COPTIC("Coptic");
 
         private final String chronology;
 
@@ -213,6 +259,54 @@ public class Recur<T extends Temporal> implements Serializable {
 
         public String getChronology() {
             return chronology;
+        }
+
+        /**
+         * The ranges of the rule parts, which are those of the chronology. The Coptic one isn't part of java.time,
+         * which would look for it with the context class loader of the thread. The Hijri one reads the data of the Umm
+         * al-Qura calendar for any range, which the other Hijri calendars do without.
+         */
+        private Function<ChronoField, ValueRange> ranges() {
+            switch (this) {
+                case ISLAMIC_CIVIL:
+                case ISLAMIC_TBLA: return RScale::tabularHijriRange;
+                case COPTIC: return CopticChronology.INSTANCE::range;
+                default: return Chronology.of(chronology)::range;
+            }
+        }
+
+        private static ValueRange tabularHijriRange(ChronoField field) {
+            switch (field) {
+                case DAY_OF_MONTH: return ValueRange.of(1, 1, 29, 30);
+                case DAY_OF_YEAR: return ValueRange.of(1, 355);
+                default: return field.range();
+            }
+        }
+
+        /**
+         * @return the value in a recurrence rule, such as ISLAMIC-CIVIL
+         */
+        @Override
+        public String toString() {
+            return name().replace('_', '-');
+        }
+
+        private static RScale parse(final String value) {
+            final RScale rscale = find(value);
+            if (rscale == null) {
+                throw new IllegalArgumentException("Invalid value " + value + " for " + RSCALE);
+            }
+            return rscale;
+        }
+
+        private static @Nullable RScale find(final String value) {
+            for (RScale rscale : values()) {
+                if (rscale.toString().equalsIgnoreCase(value)) {
+                    return rscale;
+                }
+            }
+            // the deprecated CLDR name, which is treated as the calendar it is an alias of (RFC 7529 section 5)
+            return "ISLAMICC".equalsIgnoreCase(value) ? ISLAMIC_CIVIL : null;
         }
     }
 
@@ -369,6 +463,9 @@ public class Recur<T extends Temporal> implements Serializable {
     private transient @Nullable BySecondRule<T> secondRule;
     private transient @Nullable BySetPosRule<T> setPosRule;
 
+    // selects the days instead of the rules above if RSCALE is a calendar that rules are calculated in..
+    private transient @Nullable RScalePeriods<T> rscalePeriods;
+
     /**
      * Default constructor.
      */
@@ -391,8 +488,9 @@ public class Recur<T extends Temporal> implements Serializable {
      * @param experimentalTokensAllowed allow unrecognised tokens in the recurrence
      */
     public Recur(final String aValue, boolean experimentalTokensAllowed) {
-        var chronology = Chronology.ofLocale(Locale.getDefault());
-        Iterator<String> tokens = Arrays.asList(aValue.split("[;=]")).iterator();
+        final List<String> tokenList = Arrays.asList(aValue.split("[;=]"));
+        var ranges = initialRanges(tokenList);
+        Iterator<String> tokens = tokenList.iterator();
         while (tokens.hasNext()) {
             final var token = tokens.next();
             if (FREQ.equalsIgnoreCase(token)) {
@@ -400,8 +498,8 @@ public class Recur<T extends Temporal> implements Serializable {
             } else if (SKIP.equalsIgnoreCase(token)) {
                 skip = Enums.parse(Skip.class, nextToken(tokens, token), token);
             } else if (RSCALE.equalsIgnoreCase(token)) {
-                rscale = Enums.parse(RScale.class, nextToken(tokens, token), token);
-                chronology = Chronology.of(rscale.getChronology());
+                rscale = RScale.parse(nextToken(tokens, token));
+                ranges = rscale.ranges();
             } else if (UNTIL.equalsIgnoreCase(token)) {
                 final String untilString = nextToken(tokens, token);
                 until = TemporalAdapter.parse(untilString);
@@ -410,23 +508,23 @@ public class Recur<T extends Temporal> implements Serializable {
             } else if (INTERVAL.equalsIgnoreCase(token)) {
                 interval = Integer.parseInt(nextToken(tokens, token));
             } else if (BYSECOND.equalsIgnoreCase(token)) {
-                secondList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.SECOND_OF_MINUTE), false);
+                secondList = new NumberList(nextToken(tokens, token), ranges.apply(ChronoField.SECOND_OF_MINUTE), false);
             } else if (BYMINUTE.equalsIgnoreCase(token)) {
-                minuteList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.MINUTE_OF_HOUR), false);
+                minuteList = new NumberList(nextToken(tokens, token), ranges.apply(ChronoField.MINUTE_OF_HOUR), false);
             } else if (BYHOUR.equalsIgnoreCase(token)) {
-                hourList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.HOUR_OF_DAY), false);
+                hourList = new NumberList(nextToken(tokens, token), ranges.apply(ChronoField.HOUR_OF_DAY), false);
             } else if (BYDAY.equalsIgnoreCase(token)) {
                 dayList.addAll(new WeekDayList(nextToken(tokens, token)));
             } else if (BYMONTHDAY.equalsIgnoreCase(token)) {
-                monthDayList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.DAY_OF_MONTH), true);
+                monthDayList = new NumberList(nextToken(tokens, token), ranges.apply(ChronoField.DAY_OF_MONTH), true);
             } else if (BYYEARDAY.equalsIgnoreCase(token)) {
-                yearDayList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.DAY_OF_YEAR), true);
+                yearDayList = new NumberList(nextToken(tokens, token), ranges.apply(ChronoField.DAY_OF_YEAR), true);
             } else if (BYWEEKNO.equalsIgnoreCase(token)) {
-                weekNoList = new NumberList(nextToken(tokens, token), weekNoRange(chronology), true);
+                weekNoList = new NumberList(nextToken(tokens, token), weekNoRange(ranges), true);
             } else if (BYMONTH.equalsIgnoreCase(token)) {
-                monthList = new MonthList(nextToken(tokens, token), chronology.range(ChronoField.MONTH_OF_YEAR));
+                monthList = new MonthList(nextToken(tokens, token), ranges.apply(ChronoField.MONTH_OF_YEAR));
             } else if (BYSETPOS.equalsIgnoreCase(token)) {
-                setPosList = new NumberList(nextToken(tokens, token), chronology.range(ChronoField.DAY_OF_YEAR), true);
+                setPosList = new NumberList(nextToken(tokens, token), ranges.apply(ChronoField.DAY_OF_YEAR), true);
             } else if (WKST.equalsIgnoreCase(token)) {
                 weekStartDay = WeekDay.getWeekDay(Enums.parse(WeekDay.Day.class, nextToken(tokens, token), token));
             } else {
@@ -440,6 +538,22 @@ public class Recur<T extends Temporal> implements Serializable {
             }
         }
         validateFrequency();
+    }
+
+    /**
+     * The ranges of the parts before RSCALE, which can come after the parts it applies to, such as BYMONTH=13. Only
+     * the calendars that rules are calculated in are looked for.
+     */
+    private static Function<ChronoField, ValueRange> initialRanges(final List<String> tokens) {
+        for (int i = 0; i < tokens.size() - 1; i += 2) {
+            if (RSCALE.equalsIgnoreCase(tokens.get(i))) {
+                final RScale rscale = RScale.find(tokens.get(i + 1));
+                if (rscale != null && RScaleCalendar.of(rscale) != null) {
+                    return rscale.ranges();
+                }
+            }
+        }
+        return Chronology.ofLocale(Locale.getDefault())::range;
     }
 
     private String nextToken(Iterator<String> tokens, String lastToken) {
@@ -658,7 +772,9 @@ public class Recur<T extends Temporal> implements Serializable {
 
     /**
      *
-     * @return leap month skip behaviour.
+     * @return what happens to a leap month, or a day, that doesn't exist. In a Hijri or the Coptic calendar (see
+     * {@link RScale}) it applies to any day of the month, and to a day of the year. In the ISO calendar the only day
+     * it applies to is 29 February: others that a month or year doesn't have, such as 30 February, are omitted.
      */
     public @Nullable Skip getSkip() {
         return skip;
@@ -823,9 +939,9 @@ public class Recur<T extends Temporal> implements Serializable {
      * The range of BYWEEKNO values. A chronology without aligned weeks of the year (such as the Japanese
      * chronology of a ja-JP-u-ca-japanese default locale, or RSCALE=JAPANESE) uses the ISO range (RFC 5545 3.3.10).
      */
-    private static ValueRange weekNoRange(final Chronology chronology) {
+    private static ValueRange weekNoRange(final Function<ChronoField, ValueRange> ranges) {
         try {
-            return chronology.range(ChronoField.ALIGNED_WEEK_OF_YEAR);
+            return ranges.apply(ChronoField.ALIGNED_WEEK_OF_YEAR);
         } catch (UnsupportedTemporalTypeException e) {
             return IsoChronology.INSTANCE.range(ChronoField.ALIGNED_WEEK_OF_YEAR);
         }
@@ -835,6 +951,15 @@ public class Recur<T extends Temporal> implements Serializable {
                                             int maxCount) {
         initRules();
         requireSupportedSeed(seed);
+        if (rscalePeriods != null) {
+            // the iterator would search until the rule ends, as for getNextDate..
+            Objects.requireNonNull(periodEnd, "periodEnd");
+            final Iterator<T> dates = new RScaleIterator<>(this, rscalePeriods, seed, periodStart, periodEnd);
+            final Stream<T> stream = StreamSupport.stream(Spliterators.spliteratorUnknownSize(dates,
+                            Spliterator.ORDERED | Spliterator.DISTINCT | Spliterator.NONNULL), false)
+                    .filter(date -> !TemporalAdapter.isBefore(date, periodStart));
+            return maxCount < 0 ? stream : stream.limit(maxCount);
+        }
         Spliterator<T> spliterator = new RecurDateSpliterator<>(this, seed, periodStart, periodEnd, maxCount);
         return StreamSupport.stream(spliterator, false);
     }
@@ -853,6 +978,17 @@ public class Recur<T extends Temporal> implements Serializable {
     public final @Nullable T getNextDate(final T seed, final T startDate) {
         initRules();
         requireSupportedSeed(seed);
+
+        if (rscalePeriods != null) {
+            final Iterator<T> dates = new RScaleIterator<>(this, rscalePeriods, seed, startDate, null);
+            while (dates.hasNext()) {
+                final T date = dates.next();
+                if (TemporalAdapter.isAfter(date, startDate)) {
+                    return date;
+                }
+            }
+            return null;
+        }
 
         T candidateSeed = seed;
         long incrementMultiplier = 1;
@@ -1024,15 +1160,39 @@ public class Recur<T extends Temporal> implements Serializable {
      *
      * <p>For a {@link ZonedDateTime} seed, a candidate whose local date-time falls in a daylight-saving overlap
      * (the hour that occurs twice when clocks go back) is resolved to the earlier offset, i.e. the offset in force
-     * before the transition, as required by RFC 5545 §3.3.5. This is applied here, once, because every candidate
-     * produced by the frequency increment and the BY* rules passes through this method. It is not applied to an
-     * HOURLY, MINUTELY or SECONDLY rule, whose increments are elapsed time rather than a local time named by the
-     * rule, so the second instance of a repeated hour is a separate occurrence.</p>
+     * before the transition, as required by RFC 5545 §3.3.5. This is applied once, in {@link #applyTimeRules},
+     * because every candidate passes through that method: those produced by the frequency increment and the BY*
+     * rules here, and those of {@link #getRScaleCandidates}. It is not applied to an HOURLY, MINUTELY or SECONDLY
+     * rule, whose increments are elapsed time rather than a local time named by the rule, so the second instance of
+     * a repeated hour is a separate occurrence.</p>
      *
      * @param date  the seed date
      * @return a List of Temporal of the same type as the seed date
      */
     List<T> getCandidates(final T rootSeed, final T date) {
+        return applyTimeRules(rootSeed, applyDayRules(rootSeed, date));
+    }
+
+    /**
+     * Returns the dates of a period of a rule that is calculated in the calendar of its RSCALE rule part.
+     *
+     * @param rootSeed the start date of the first instance of the recurrence
+     * @param index    the number of the period, as for {@link RScalePeriods#getPeriod}
+     */
+    List<T> getRScaleCandidates(final T rootSeed, final long index) {
+        final List<T> dates = Objects.requireNonNull(rscalePeriods).getDates(rootSeed, index);
+        if (maxCandidates > 0 && dates.size() > maxCandidates) {
+            throw new IllegalArgumentException(String.format(
+                    "The rule parts that select days make %d candidates in one period, more than the maximum of "
+                            + "%d (%s)", dates.size(), maxCandidates, KEY_MAX_CANDIDATES));
+        }
+        return applyTimeRules(rootSeed, dates);
+    }
+
+    /**
+     * Applies the BY* rules that select days, in the ISO calendar.
+     */
+    private List<T> applyDayRules(final T rootSeed, final T date) {
         List<T> dates = new ArrayList<>();
         dates.add(date);
         if (monthRule != null) {
@@ -1100,7 +1260,14 @@ public class Recur<T extends Temporal> implements Serializable {
             ByDayRule<T> implicitRule = new ByDayRule<>(rootSeed, deriveFilterType(), WeekDay.getDayOfWeek(getWeekStartDay()));
             dates = implicitRule.apply(dates);
         }
+        return dates;
+    }
 
+    /**
+     * Applies the BY* rules that select times of day, and then BYSETPOS.
+     */
+    private List<T> applyTimeRules(final T rootSeed, final List<T> days) {
+        List<T> dates = days;
         if (hourRule != null) {
             checkExpansion(dates.size(), hourExpansion, "BYHOUR");
             dates = hourRule.apply(dates);
@@ -1130,6 +1297,10 @@ public class Recur<T extends Temporal> implements Serializable {
 
         if (monthLimitRule != null) {
             dates = monthLimitRule.apply(dates);
+        }
+
+        if (rscalePeriods != null) {
+            dates = rscalePeriods.atZone(rootSeed, dates);
         }
 
         // Overlapping selectors must not shift BYSETPOS positions or consume COUNT twice.
@@ -1219,6 +1390,8 @@ public class Recur<T extends Temporal> implements Serializable {
         final List<Integer> minuteList = distinct(this.minuteList);
         final List<Integer> secondList = distinct(this.secondList);
         final List<Integer> setPosList = distinct(this.setPosList);
+        final RScaleCalendar rscaleCalendar = RScaleCalendar.of(rscale);
+        rscalePeriods = rscaleCalendar != null ? new RScalePeriods<>(this, rscaleCalendar) : null;
         // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
         // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
         final boolean monthsLimitDays = frequency == Frequency.YEARLY && !monthList.isEmpty()
@@ -1242,7 +1415,8 @@ public class Recur<T extends Temporal> implements Serializable {
         if (!yearDayList.isEmpty()) {
             yearDayRule = new ByYearDayRule<T>(yearDayList, frequency);
         }
-        if ((frequency == Frequency.WEEKLY && !monthList.isEmpty()) || monthsLimitDays) {
+        if (rscaleCalendar == null
+                && ((frequency == Frequency.WEEKLY && !monthList.isEmpty()) || monthsLimitDays)) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
         // In a YEARLY rule BYYEARDAY and BYWEEKNO already select days, so BYMONTHDAY limits those days instead of
@@ -1582,8 +1756,8 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         public Recur<T> build() {
-            var chronology = rscale != null ? Chronology.of(rscale.getChronology())
-                    : Chronology.ofLocale(Locale.getDefault());
+            final Function<ChronoField, ValueRange> ranges = rscale != null ? rscale.ranges()
+                    : Chronology.ofLocale(Locale.getDefault())::range;
 
             if (frequency == null) {
                 throw new IllegalArgumentException("A recurrence rule MUST contain a FREQ rule part.");
@@ -1598,31 +1772,31 @@ public class Recur<T extends Temporal> implements Serializable {
             recur.count = count;
             recur.interval = interval;
             if (secondList != null) {
-                recur.secondList = new NumberList(secondList, chronology.range(ChronoField.SECOND_OF_MINUTE), false);
+                recur.secondList = new NumberList(secondList, ranges.apply(ChronoField.SECOND_OF_MINUTE), false);
             }
             if (minuteList != null) {
-                recur.minuteList = new NumberList(minuteList, chronology.range(ChronoField.MINUTE_OF_HOUR), false);
+                recur.minuteList = new NumberList(minuteList, ranges.apply(ChronoField.MINUTE_OF_HOUR), false);
             }
             if (hourList != null) {
-                recur.hourList = new NumberList(hourList, chronology.range(ChronoField.HOUR_OF_DAY), false);
+                recur.hourList = new NumberList(hourList, ranges.apply(ChronoField.HOUR_OF_DAY), false);
             }
             if (dayList != null) {
                 recur.dayList.addAll(dayList);
             }
             if (monthDayList != null) {
-                recur.monthDayList = new NumberList(monthDayList, chronology.range(ChronoField.DAY_OF_MONTH), true);
+                recur.monthDayList = new NumberList(monthDayList, ranges.apply(ChronoField.DAY_OF_MONTH), true);
             }
             if (yearDayList != null) {
-                recur.yearDayList = new NumberList(yearDayList, chronology.range(ChronoField.DAY_OF_YEAR), true);
+                recur.yearDayList = new NumberList(yearDayList, ranges.apply(ChronoField.DAY_OF_YEAR), true);
             }
             if (weekNoList != null) {
-                recur.weekNoList = new NumberList(weekNoList, weekNoRange(chronology), true);
+                recur.weekNoList = new NumberList(weekNoList, weekNoRange(ranges), true);
             }
             if (monthList != null) {
-                recur.monthList = new MonthList(monthList, chronology.range(ChronoField.MONTH_OF_YEAR));
+                recur.monthList = new MonthList(monthList, ranges.apply(ChronoField.MONTH_OF_YEAR));
             }
             if (setPosList != null) {
-                recur.setPosList = new NumberList(setPosList, chronology.range(ChronoField.DAY_OF_YEAR), true);
+                recur.setPosList = new NumberList(setPosList, ranges.apply(ChronoField.DAY_OF_YEAR), true);
             }
             recur.weekStartDay = weekStartDay;
             recur.validateFrequency();
