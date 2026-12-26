@@ -383,7 +383,7 @@ The `Makefile` wraps these and the maintainer release tasks, for example `make c
 If you intend to use and distribute iCal4j in your own project please
 follow these very simple guidelines:
  
- - Make a copy of the LICENSE, rename it to LICENSE.ical4j, and save
+ - Make a copy of LICENSE.txt, rename it to LICENSE.ical4j, and save
  it to the directory where you are re-distributing the iCal4j JAR.
  
  - I don't recommend extracting the iCal4j classes from its JAR and package
