@@ -1219,9 +1219,16 @@ public class Recur<T extends Temporal> implements Serializable {
         final List<Integer> minuteList = distinct(this.minuteList);
         final List<Integer> secondList = distinct(this.secondList);
         final List<Integer> setPosList = distinct(this.setPosList);
+        // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
+        // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
+        final boolean monthsLimitDays = frequency == Frequency.YEARLY && !monthList.isEmpty()
+                && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
+                && monthList.stream().noneMatch(Month::isLeapMonth);
         // In a WEEKLY rule BYDAY expands to days of the week, which may fall in another month than the week's
-        // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
-        if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
+        // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10). Where BYMONTH
+        // limits the days of BYWEEKNO or BYYEARDAY it doesn't also expand the seed: moving the seed to another
+        // month can move it into another week-based year, and every month gives the same days again.
+        if (!monthList.isEmpty() && frequency != Frequency.WEEKLY && !monthsLimitDays) {
             monthRule = new ByMonthRule<>(monthList, frequency, skip);
         } else if (frequency == Frequency.YEARLY && !monthDayList.isEmpty() && weekNoList.isEmpty()
                 && yearDayList.isEmpty()) {
@@ -1235,12 +1242,7 @@ public class Recur<T extends Temporal> implements Serializable {
         if (!yearDayList.isEmpty()) {
             yearDayRule = new ByYearDayRule<T>(yearDayList, frequency);
         }
-        // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
-        // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
-        if ((frequency == Frequency.WEEKLY && !monthList.isEmpty())
-                || (frequency == Frequency.YEARLY && !monthList.isEmpty()
-                && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
-                && monthList.stream().noneMatch(Month::isLeapMonth))) {
+        if ((frequency == Frequency.WEEKLY && !monthList.isEmpty()) || monthsLimitDays) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
         // In a YEARLY rule BYYEARDAY and BYWEEKNO already select days, so BYMONTHDAY limits those days instead of
