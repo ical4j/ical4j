@@ -127,6 +127,12 @@ class RecurSpec extends Specification {
         'FREQ=MINUTELY;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'                                  | '20000618T090000' | '20000710T000000'
         'FREQ=SECONDLY;INTERVAL=60;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'                      | '20000618T090000' | '20000710T000000'
         'FREQ=HOURLY;INTERVAL=1;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'                         | '20000618T090000' | '20000710T000000'
+        // BYMONTHDAY and BYYEARDAY can also exclude more increments than the search steps through
+        'FREQ=MINUTELY;INTERVAL=15;BYMONTHDAY=13'                                               | '20260101T090500' | '20260201T000000'
+        'FREQ=MINUTELY;INTERVAL=30;BYMONTHDAY=-1'                                               | '20260101T090000' | '20260201T000000'
+        'FREQ=HOURLY;BYYEARDAY=100'                                                             | '20260101T090000' | '20270101T000000'
+        'FREQ=HOURLY;INTERVAL=5;BYYEARDAY=-1'                                                   | '20260101T090000' | '20270101T000000'
+        'FREQ=HOURLY;INTERVAL=6;BYYEARDAY=366'                                                  | '20250101T000000' | '20290101T000000'
 
         expected << [
                 ['20110103T000000', '20110110T000000', '20110117T000000', '20110124T000000', '20110131T000000'],
@@ -176,7 +182,12 @@ class RecurSpec extends Specification {
                 ['20000618T090000', '20000618T093000', '20000625T090000', '20000625T093000'],
                 ['20000618T090000', '20000625T090000'],
                 ['20000618T090000', '20000625T090000'],
-                ['20000618T090000', '20000625T090000']
+                ['20000618T090000', '20000625T090000'],
+                (0..95).collect { format('20260113T%02d%02d00', it.intdiv(4), it % 4 * 15 + 5) },
+                (0..47).collect { format('20260131T%02d%02d00', it.intdiv(2), it % 2 * 30) },
+                (0..23).collect { format('20260410T%02d0000', it) },
+                ['20261231T030000', '20261231T080000', '20261231T130000', '20261231T180000', '20261231T230000'],
+                ['20281231T000000', '20281231T060000', '20281231T120000', '20281231T180000']
         ]
     }
 
@@ -558,6 +569,76 @@ class RecurSpec extends Specification {
         'FREQ=HOURLY;INTERVAL=6;BYMONTH=6;BYDAY=SU'	                | '20000618T000000'	| '20000618T010000'	| '20000618T060000'
         'FREQ=MINUTELY;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'	    | '20000618T090000'	| '20000618T090000'	| '20000625T090000'
         'FREQ=SECONDLY;INTERVAL=60;BYMONTH=6;BYDAY=SU;BYHOUR=9;BYMINUTE=0'	| '20000618T090000'	| '20000618T090000'	| '20000625T090000'
+        'FREQ=MINUTELY;INTERVAL=15;BYMONTHDAY=13'	                | '20260101T090500'	| '20260101T090500'	| '20260113T000500'
+        'FREQ=SECONDLY;BYMONTHDAY=-1'	                            | '20240201T090000'	| '20240201T090000'	| '20240229T000000'
+        'FREQ=HOURLY;BYYEARDAY=-1'	                                | '20260101T090000'	| '20260101T090000'	| '20261231T000000'
+    }
+
+    @Unroll
+    def 'test sub-daily rule with no matching day has no dates: #rule'() {
+        given: 'a recurrence rule'
+        Recur<LocalDateTime> recur = [rule]
+        def seed = LocalDateTime.of(2026, 1, 1, 9, 0)
+
+        expect: 'the search ends without a date'
+        recur.getDates(seed, seed.plusYears(5)) == []
+        recur.getNextDate(seed, seed) == null
+
+        where:
+        rule << ['FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=31', 'FREQ=SECONDLY;BYMONTH=6;BYYEARDAY=1']
+    }
+
+    @Unroll
+    def 'test sub-daily rule finds the day after a DST gap at midnight: #rule'() {
+        given: 'a seed the day before clocks go forward at midnight on Sunday 4 November'
+        ZoneId zoneId = ZoneId.of('America/Sao_Paulo')
+        ZonedDateTime seed = ZonedDateTime.of(2018, 11, 3, 12, 0, 0, 0, zoneId)
+
+        expect: 'the first hour of Monday is not skipped'
+        new Recur<ZonedDateTime>(rule).getNextDate(seed, seed) == ZonedDateTime.of(2018, 11, 5, 0, 0, 0, 0, zoneId)
+
+        where:
+        rule << ['FREQ=HOURLY;BYDAY=MO', 'FREQ=HOURLY;BYMONTHDAY=5']
+    }
+
+    @Timeout(5)
+    def 'test sub-daily rule finds an hour after a 30 minute DST overlap'() {
+        given: 'a rule for an hour after clocks go back from 2:00 to 1:30 on 5 April'
+        ZoneId zoneId = ZoneId.of('Australia/Lord_Howe')
+        ZonedDateTime seed = ZonedDateTime.of(2015, 3, 13, 0, 0, 0, 0, zoneId)
+        Recur<ZonedDateTime> recur = new Recur<>('FREQ=MINUTELY;BYMONTHDAY=5;BYHOUR=3')
+
+        expect: 'the search does not stop at the overlap'
+        recur.getNextDate(seed, seed) == ZonedDateTime.of(2015, 4, 5, 3, 0, 0, 0, zoneId)
+    }
+
+    @Unroll
+    @Timeout(2)
+    def 'test sub-daily rule whose interval never reaches BYHOUR ends quickly: #rule'() {
+        given: 'a rule for 10:00 whose increments from 9:00 stay at 9:00 in February'
+        ZoneId zoneId = ZoneId.of('Europe/Berlin')
+        ZonedDateTime seed = ZonedDateTime.of(2026, 1, 1, 9, 0, 0, 0, zoneId)
+
+        expect: 'the search ends without a date'
+        new Recur<ZonedDateTime>(rule).getNextDate(seed, seed) == null
+
+        where:
+        rule << ['FREQ=HOURLY;INTERVAL=24;BYHOUR=10;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO',
+                 'FREQ=SECONDLY;INTERVAL=86400;BYHOUR=10;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO']
+    }
+
+    @Timeout(30)
+    def 'test sub-daily rule first matching after the scan budget is found with a raised maxincrementcount'() {
+        given: 'a rule whose interval first meets 7:00 on a leap day Monday in 2236'
+        System.setProperty(Recur.KEY_MAX_INCREMENT_COUNT, String.valueOf(10_000_000))
+        def recur = new Recur<LocalDateTime>('FREQ=HOURLY;INTERVAL=11;BYHOUR=7;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO')
+        def seed = LocalDateTime.of(2026, 1, 1, 9, 0)
+
+        expect: 'the increment count, not the scan budget, ends the search'
+        recur.getNextDate(seed, seed) == LocalDateTime.of(2236, 2, 29, 7, 0)
+
+        cleanup:
+        System.clearProperty(Recur.KEY_MAX_INCREMENT_COUNT)
     }
 
     def 'test BYDAY with MINUTELY precision'() {
