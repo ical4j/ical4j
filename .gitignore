@@ -2,6 +2,7 @@
 *.iml
 /target
 /build
+/ical4j-groovy/build
 /.gradle
 zones.h
 zones.tab

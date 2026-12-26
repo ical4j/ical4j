@@ -1,6 +1,7 @@
 package net.fortuna.ical4j.filter.predicate
 
-import net.fortuna.ical4j.model.ContentBuilder
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.property.Categories
 import spock.lang.Specification
 

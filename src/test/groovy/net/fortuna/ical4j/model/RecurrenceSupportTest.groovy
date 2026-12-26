@@ -33,6 +33,8 @@
 
 package net.fortuna.ical4j.model
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.component.VEvent
 import spock.lang.Specification
 

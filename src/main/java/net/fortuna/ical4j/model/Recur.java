@@ -48,6 +48,7 @@ import java.time.chrono.Chronology;
 import java.time.chrono.IsoChronology;
 import java.time.temporal.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -410,6 +411,9 @@ public class Recur<T extends Temporal> implements Serializable {
     private static final List<Month> ALL_MONTHS = IntStream.rangeClosed(1, 12).mapToObj(Month::valueOf)
             .collect(Collectors.toUnmodifiableList());
 
+    private static final List<WeekDay> ALL_DAYS = List.of(WeekDay.MO, WeekDay.TU, WeekDay.WE, WeekDay.TH, WeekDay.FR,
+            WeekDay.SA, WeekDay.SU);
+
     private Frequency frequency;
 
     private @Nullable Skip skip;
@@ -449,6 +453,7 @@ public class Recur<T extends Temporal> implements Serializable {
 
     private transient @Nullable ByMonthRule<T> monthRule;
     private transient @Nullable ByWeekNoRule<T> weekNoRule;
+    private transient @Nullable ByDayRule<T> weekNoDaysRule;
     private transient @Nullable ByYearDayRule<T> yearDayRule;
     private transient @Nullable ByMonthRule<T> monthLimitRule;
     private transient @Nullable ByMonthDayRule<T> monthDayRule;
@@ -1018,6 +1023,7 @@ public class Recur<T extends Temporal> implements Serializable {
         final Set<T> occurrences = new HashSet<>();
         int noCandidateIncrementCount = 0;
         T candidate = candidateSeed;
+        final AtomicInteger skipBudget = new AtomicInteger(SKIP_BUDGET);
 
         while (true) {
             if (getUntil() != null && TemporalAdapter.isAfter(candidate, getUntil())) {
@@ -1031,6 +1037,7 @@ public class Recur<T extends Temporal> implements Serializable {
             final List<T> candidates = getCandidates(seed, candidateSeed);
             if (!candidates.isEmpty()) {
                 noCandidateIncrementCount = 0;
+                skipBudget.set(SKIP_BUDGET);
 
                 for (T candidate1 : candidates) {
                     candidate = candidate1;
@@ -1052,7 +1059,10 @@ public class Recur<T extends Temporal> implements Serializable {
                 if ((maxIncrementCount > 0) && (noCandidateIncrementCount > maxIncrementCount)) {
                     break;
                 }
-                incrementMultiplier = skipExcludedHours(seed, candidateSeed, incrementMultiplier);
+                incrementMultiplier = skipExcludedHours(seed, candidateSeed, incrementMultiplier, skipBudget);
+                if (incrementMultiplier < 0) {
+                    break;
+                }
             }
             candidateSeed = increment(seed, incrementMultiplier++);
         }
@@ -1072,19 +1082,27 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     /**
-     * The multiplier of the next increment to try after a candidate without dates. BYMONTH, BYDAY and BYHOUR limit an
-     * HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments between two of those hours
-     * can be more than the search steps through one at a time (thousands of them, against a limit of
-     * {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first increment that
-     * is, instead of the next increment.
+     * The days and hours {@link #skipExcludedHours} may scan before a search finds a date. A budget per search, not per
+     * call, bounds rules whose interval never reaches a BYHOUR value.
+     */
+    static final int SKIP_BUDGET = 366 * 8 * 24;
+
+    /**
+     * The multiplier of the next increment to try after a candidate without dates. BYMONTH, BYYEARDAY, BYMONTHDAY,
+     * BYDAY and BYHOUR limit an HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments
+     * between two of those hours can be more than the search steps through one at a time (thousands of them, against
+     * a limit of {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first
+     * increment that is, instead of the next increment.
      *
      * @param seed       the start date of the first instance of this recurrence
      * @param candidate  the candidate seed that has no dates
      * @param multiplier the multiplier of the next increment
-     * @return the multiplier to use, which is not less than {@code multiplier}
+     * @param budget     the steps left to scan before a date is found, shared by the calls of one search
+     * @return the multiplier to use, which is not less than {@code multiplier}, or -1 to end the search
      */
-    long skipExcludedHours(final T seed, final T candidate, final long multiplier) {
-        if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty())
+    long skipExcludedHours(final T seed, final T candidate, final long multiplier, final AtomicInteger budget) {
+        if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty()
+                && monthDayList.isEmpty() && yearDayList.isEmpty())
                 || !candidate.isSupported(ChronoField.NANO_OF_DAY)
                 || !candidate.isSupported(ChronoField.DAY_OF_WEEK)
                 || !candidate.isSupported(ChronoField.MONTH_OF_YEAR)) {
@@ -1092,13 +1110,18 @@ public class Recur<T extends Temporal> implements Serializable {
         }
 
         Temporal limited = candidate;
-        // a limit that no hour meets (such as BYDAY with a day twice a year) is left to the increment count
-        for (int i = 0; i < 366 * 8 * 24; i++) {
+        // once the budget is spent, later calls step one increment and the increment count ends the search
+        final boolean fullScan = budget.get() >= SKIP_BUDGET;
+        boolean dayFound = false;
+        for (int i = 0; budget.getAndDecrement() > 0; i++) {
             if (!isLimitedDay(limited)) {
-                limited = limited.with(ChronoField.NANO_OF_DAY, 0).plus(1, ChronoUnit.DAYS);
+                // set the time last: a day that starts after a DST gap must not move the start of the next day
+                limited = withEarlierOffsetAtOverlap(limited.plus(1, ChronoUnit.DAYS).with(ChronoField.NANO_OF_DAY, 0));
             } else if (!isLimitedHour(limited)) {
-                limited = limited.with(ChronoField.NANO_OF_DAY, limited.get(ChronoField.HOUR_OF_DAY) * 3_600_000_000_000L)
-                        .plus(1, ChronoUnit.HOURS);
+                dayFound = true;
+                // add the rest of the hour: setting its start would repeat an hour that a 30 minute DST overlap splits
+                limited = limited.plus(
+                        3_600_000_000_000L - limited.getLong(ChronoField.NANO_OF_DAY) % 3_600_000_000_000L, ChronoUnit.NANOS);
             } else {
                 if (i == 0) {
                     return multiplier;
@@ -1111,16 +1134,20 @@ public class Recur<T extends Temporal> implements Serializable {
                 return next;
             }
         }
-        return multiplier;
+        // over a century scanned without a matching day: the rule (such as BYMONTH=2;BYMONTHDAY=31) has no more
+        return fullScan && !dayFound ? -1 : multiplier;
     }
 
+    @SuppressWarnings("unchecked")
     private boolean isLimitedDay(final Temporal date) {
         // initialised by initRules, which getDates and getNextDate call before skipExcludedHours..
         final Set<Integer> months = Objects.requireNonNull(limitMonths);
         final Set<DayOfWeek> days = Objects.requireNonNull(limitDays);
         final boolean monthMatches = months.isEmpty() || months.contains(date.get(ChronoField.MONTH_OF_YEAR));
         final boolean dayMatches = days.isEmpty() || days.contains(DayOfWeek.of(date.get(ChronoField.DAY_OF_WEEK)));
-        return monthMatches && dayMatches;
+        return monthMatches && dayMatches
+                && (yearDayRule == null || !yearDayRule.apply(List.of((T) date)).isEmpty())
+                && (monthDayRule == null || !monthDayRule.apply(List.of((T) date)).isEmpty());
     }
 
     private boolean isLimitedHour(final Temporal date) {
@@ -1180,6 +1207,9 @@ public class Recur<T extends Temporal> implements Serializable {
         if (weekNoRule != null) {
             checkExpansion(dates.size(), weekNoExpansion, "BYWEEKNO");
             dates = weekNoRule.apply(dates);
+            if (weekNoDaysRule != null) {
+                dates = weekNoDaysRule.apply(dates);
+            }
             // debugging..
             if (log.isDebugEnabled()) {
                 log.debug("Dates after BYWEEKNO processing: " + dates);
@@ -1362,9 +1392,16 @@ public class Recur<T extends Temporal> implements Serializable {
         final List<Integer> setPosList = distinct(this.setPosList);
         final RScaleCalendar rscaleCalendar = RScaleCalendar.of(rscale);
         rscalePeriods = rscaleCalendar != null ? new RScalePeriods<>(this, rscaleCalendar) : null;
+        // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
+        // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
+        final boolean monthsLimitDays = frequency == Frequency.YEARLY && !monthList.isEmpty()
+                && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
+                && monthList.stream().noneMatch(Month::isLeapMonth);
         // In a WEEKLY rule BYDAY expands to days of the week, which may fall in another month than the week's
-        // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10).
-        if (!monthList.isEmpty() && frequency != Frequency.WEEKLY) {
+        // start, so BYMONTH limits the expanded days rather than the weeks (RFC 5545 §3.3.10). Where BYMONTH
+        // limits the days of BYWEEKNO or BYYEARDAY it doesn't also expand the seed: moving the seed to another
+        // month can move it into another week-based year, and every month gives the same days again.
+        if (!monthList.isEmpty() && frequency != Frequency.WEEKLY && !monthsLimitDays) {
             monthRule = new ByMonthRule<>(monthList, frequency, skip);
         } else if (frequency == Frequency.YEARLY && !monthDayList.isEmpty() && weekNoList.isEmpty()
                 && yearDayList.isEmpty()) {
@@ -1378,16 +1415,20 @@ public class Recur<T extends Temporal> implements Serializable {
         if (!yearDayList.isEmpty()) {
             yearDayRule = new ByYearDayRule<T>(yearDayList, frequency);
         }
-        // In a YEARLY rule BYWEEKNO and BYYEARDAY expand to dates anywhere in the year, which BYMONTH then limits
-        // (RFC 5545 §3.3.10). A leap month (RSCALE) may be moved to another month by SKIP, so it is not limited.
-        if (rscaleCalendar == null && ((frequency == Frequency.WEEKLY && !monthList.isEmpty())
-                || (frequency == Frequency.YEARLY && !monthList.isEmpty()
-                && (!weekNoList.isEmpty() || !yearDayList.isEmpty())
-                && monthList.stream().noneMatch(Month::isLeapMonth)))) {
+        if (rscaleCalendar == null
+                && ((frequency == Frequency.WEEKLY && !monthList.isEmpty()) || monthsLimitDays)) {
             monthLimitRule = new ByMonthRule<>(monthList, Frequency.MONTHLY, skip);
         }
+        // In a YEARLY rule BYYEARDAY and BYWEEKNO already select days, so BYMONTHDAY limits those days instead of
+        // expanding each of them to other days of its month.
+        final boolean limitMonthDays = frequency == Frequency.YEARLY && !monthDayList.isEmpty()
+                && (!weekNoList.isEmpty() || !yearDayList.isEmpty());
         if (!monthDayList.isEmpty()) {
-            monthDayRule = new ByMonthDayRule<>(monthDayList, frequency, skip);
+            monthDayRule = new ByMonthDayRule<>(monthDayList, limitMonthDays ? Frequency.DAILY : frequency, skip);
+        }
+        if (limitMonthDays && yearDayList.isEmpty()) {
+            // BYWEEKNO gives one day of each week, but BYMONTHDAY may match any of them
+            weekNoDaysRule = new ByDayRule<>(ALL_DAYS, Frequency.WEEKLY, WeekDay.getDayOfWeek(weekStartDay));
         }
         if (!dayList.isEmpty()) {
             Frequency filterType = deriveFilterType();
@@ -1418,9 +1459,9 @@ public class Recur<T extends Temporal> implements Serializable {
         // expand or limit for each FREQ). A part that limits makes at most one.
         monthExpansion = monthRule == null || frequency != Frequency.YEARLY ? 1
                 : (monthList.isEmpty() ? ALL_MONTHS.size() : monthList.size());
-        weekNoExpansion = Math.max(1, weekNoList.size());
+        weekNoExpansion = Math.max(1L, weekNoList.size()) * (weekNoDaysRule == null ? 1 : ALL_DAYS.size());
         yearDayExpansion = frequency == Frequency.YEARLY ? Math.max(1, yearDayList.size()) : 1;
-        monthDayExpansion = frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY
+        monthDayExpansion = !limitMonthDays && (frequency == Frequency.MONTHLY || frequency == Frequency.YEARLY)
                 ? Math.max(1, monthDayList.size()) : 1;
         if (dayList.isEmpty() || !monthDayList.isEmpty() || !yearDayList.isEmpty()
                 || !coarserThan(Frequency.DAILY)) {

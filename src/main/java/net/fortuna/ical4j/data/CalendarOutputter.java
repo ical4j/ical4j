@@ -32,13 +32,15 @@
 package net.fortuna.ical4j.data;
 
 import net.fortuna.ical4j.model.Calendar;
+import net.fortuna.ical4j.validate.ValidationEntry;
 import net.fortuna.ical4j.validate.ValidationException;
-import org.slf4j.LoggerFactory;
+import net.fortuna.ical4j.validate.ValidationResult;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.util.stream.Collectors;
 
 /**
  * <pre>
@@ -46,12 +48,19 @@ import java.io.Writer;
  * </pre>
  *
  * Writes an iCalendar model to an output stream.
+ *
+ * <p>A validating outputter, the default, validates the calendar before writing it and throws a
+ * {@link ValidationException}, writing nothing, if validation reports any entry of severity
+ * {@link ValidationEntry.Severity#ERROR}. With the {@code ical4j.validation.relaxed} compatibility hint enabled, rules
+ * that support relaxed validation report warnings instead, which do not stop output. Use
+ * {@code new CalendarOutputter(false)} to write a calendar without validating it.</p>
+ *
  * @author Ben Fortuna
  */
 public class CalendarOutputter extends AbstractOutputter {
 
     /**
-     * Default constructor.
+     * Default constructor: a validating outputter.
      */
     public CalendarOutputter() {
         super();
@@ -77,7 +86,8 @@ public class CalendarOutputter extends AbstractOutputter {
      * @param calendar calendar to write to ouput stream
      * @param out an output stream
      * @throws IOException thrown when unable to write to output stream
-     * @throws ValidationException where calendar validation fails
+     * @throws ValidationException where the outputter is validating and calendar validation reports errors; nothing is
+     * written
      */
     public final void output(final Calendar calendar, final OutputStream out)
             throws IOException, ValidationException {
@@ -89,19 +99,28 @@ public class CalendarOutputter extends AbstractOutputter {
      * @param calendar calendar to write to writer
      * @param out a writer
      * @throws IOException thrown when unable to write to writer
-     * @throws ValidationException where calendar validation fails
+     * @throws ValidationException where the outputter is validating and calendar validation reports errors; nothing is
+     * written
      */
     public final void output(final Calendar calendar, final Writer out)
             throws IOException, ValidationException {
         if (isValidating()) {
             var result = calendar.validate();
             if (result.hasErrors()) {
-                LoggerFactory.getLogger(CalendarOutputter.class).warn("One ore more components have errors: {}", result);
+                throw new ValidationException(errorMessage(result));
             }
         }
 
         try (var writer = new FoldingWriter(out, foldLength)) {
             writer.write(calendar.toString());
         }
+    }
+
+    private static String errorMessage(final ValidationResult result) {
+        return result.getEntries().stream()
+                .filter(entry -> entry.getSeverity() == ValidationEntry.Severity.ERROR)
+                .map(entry -> entry.getContext() + ": " + entry.getMessage())
+                .sorted()
+                .collect(Collectors.joining("; ", "Calendar is not valid: ", ""));
     }
 }

@@ -40,6 +40,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Objects;
 import java.util.Spliterators;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 final class RecurDateSpliterator<T extends Temporal> extends Spliterators.AbstractSpliterator<T> {
@@ -66,6 +67,7 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
     private final HashSet<T> occurrences = new HashSet<>();
 
     private int noCandidateIncrementCount = 0;
+    private final AtomicInteger skipBudget = new AtomicInteger(Recur.SKIP_BUDGET);
 
     /**
      * The point one interval before the period start, from which candidates are searched. A date-only period start
@@ -152,9 +154,14 @@ final class RecurDateSpliterator<T extends Temporal> extends Spliterators.Abstra
                     }
                 } else {
                     noCandidateIncrementCount = 0;
+                    skipBudget.set(Recur.SKIP_BUDGET);
                 }
                 if (!candidates.hasNext()) {
-                    incrementMultiplier = recur.skipExcludedHours(seed, candidateSeed, incrementMultiplier);
+                    incrementMultiplier = recur.skipExcludedHours(seed, candidateSeed, incrementMultiplier, skipBudget);
+                    if (incrementMultiplier < 0) {
+                        advance = false;
+                        break;
+                    }
                 }
                 candidateSeed = recur.increment(seed, incrementMultiplier++);
             }

@@ -49,7 +49,7 @@ public class ByYearDayRule<T extends Temporal> extends AbstractDateExpansionRule
     private class LimitFilter implements Function<T, Optional<T>> {
         @Override
         public Optional<T> apply(T date) {
-            if (yearDayList.contains(getDayOfYear(date))) {
+            if (yearDayList.contains(getDayOfYear(date)) || yearDayList.contains(getDayOfYearFromEnd(date))) {
                 return Optional.of(date);
             }
             return Optional.empty();

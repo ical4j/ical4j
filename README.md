@@ -101,8 +101,12 @@ and `threeten-extra`. The table lists the optional features and any additional d
 |---|---|---|
 | Caffeine timezone cache | `com.github.ben-manes.caffeine:caffeine` | `org.mnode.ical4j:ical4j-caffeine-timezone-cache` |
 | Filter expressions | `org.jparsec:jparsec` | `org.mnode.ical4j:ical4j-filter-expressions` |
-| Groovy DSL | `org.codehaus.groovy:groovy` | `org.mnode.ical4j:ical4j-groovy-dsl` |
 | Schema validation | No additional dependency | `org.mnode.ical4j:ical4j-schema-validation` |
+
+From 4.6.0 the Groovy DSL (`ContentBuilder`), the Groovy extension methods and the list metaclasses are a separate
+artifact, `org.mnode.ical4j:ical4j-groovy`, which brings in iCal4j and Groovy. The builder classes are in the
+`net.fortuna.ical4j.groovy.builder` package. In 4.5.x they are part of the core jar, enabled with the
+`org.mnode.ical4j:ical4j-groovy-dsl` capability.
 
 ### Release Downloads
 
@@ -127,14 +131,22 @@ dependencies {
 ```
 
 To enable an optional feature, add a second dependency alongside the base module.
-This example enables the Groovy DSL.
+This example enables filter expressions.
 
 ```groovy
 dependencies {
     implementation("org.mnode.ical4j:ical4j:ICAL4J_VERSION")
     implementation("org.mnode.ical4j:ical4j:ICAL4J_VERSION") {
-        capabilities { requireCapability("org.mnode.ical4j:ical4j-groovy-dsl") }
+        capabilities { requireCapability("org.mnode.ical4j:ical4j-filter-expressions") }
     }
+}
+```
+
+To use the Groovy DSL, add the `ical4j-groovy` artifact instead:
+
+```groovy
+dependencies {
+    implementation("org.mnode.ical4j:ical4j-groovy:ICAL4J_VERSION")
 }
 ```
 
@@ -371,7 +383,7 @@ The `Makefile` wraps these and the maintainer release tasks, for example `make c
 If you intend to use and distribute iCal4j in your own project please
 follow these very simple guidelines:
  
- - Make a copy of the LICENSE, rename it to LICENSE.ical4j, and save
+ - Make a copy of LICENSE.txt, rename it to LICENSE.ical4j, and save
  it to the directory where you are re-distributing the iCal4j JAR.
  
  - I don't recommend extracting the iCal4j classes from its JAR and package

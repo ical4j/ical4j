@@ -31,7 +31,8 @@
  */
 package net.fortuna.ical4j.model.property
 
-import net.fortuna.ical4j.model.ContentBuilder
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import spock.lang.Specification
 
 import static net.fortuna.ical4j.model.property.immutable.ImmutableStatus.*

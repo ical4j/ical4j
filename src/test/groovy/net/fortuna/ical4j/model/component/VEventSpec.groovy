@@ -31,9 +31,10 @@
  */
 package net.fortuna.ical4j.model.component
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.CalendarDateFormat
-import net.fortuna.ical4j.model.ContentBuilder
 import net.fortuna.ical4j.model.Period
 import spock.lang.Specification
 

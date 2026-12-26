@@ -29,38 +29,52 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package net.fortuna.ical4j.model.parameter
+package net.fortuna.ical4j.groovy.builder
+
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
+import net.fortuna.ical4j.model.ParameterList
 
 /**
- * A factory for creating XParameter instances in Groovy.
- * This class extends AbstractFactory and provides methods to create
- * and manage XParameter objects within a Groovy builder context.
+ * A factory for creating XProperty instances in Groovy.
+ * This class extends AbstractPropertyFactory and provides methods to create
+ * and manage XProperty objects within a Groovy builder context.
+ *
+ * $Id$
+ *
+ * Created on: 02/08/2009
  *
  * @author fortuna
  *
  */
-class XParameterFactory extends AbstractFactory {
+class XPropertyFactory extends AbstractPropertyFactory {
 
-    @Override
-    Object newInstance(FactoryBuilderSupport builder, Object name, Object value, Map attributes) throws InstantiationException, IllegalAccessException {
-        XParameter parameter
-        if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, XParameter)) {
-            parameter = (XParameter) value
-        }
-        else {
-            String paramName = attributes.remove('name')
-            if (paramName == null) {
-                paramName = value
-            }
-            String paramValue = attributes.remove('value')
-            parameter = [paramName, paramValue]
-        }
-        return parameter
+    final def propertyName
+
+    XPropertyFactory(propertyName) {
+        this.propertyName = propertyName
     }
 
     @Override
-    boolean isLeaf() {
-        return true
+    Object newInstance(FactoryBuilderSupport builder, name, value, Map attributes) throws InstantiationException,
+            IllegalAccessException {
+        def property
+        if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, XProperty)) {
+            property = value.copy()
+        } else if (attributes['value']) {
+            property = super.newInstance(builder, name, attributes.remove('value'), attributes)
+        } else {
+            property = super.newInstance(builder, name, value, attributes)
+        }
+        return property
+    }
+
+    @Override
+    protected Object newInstance(parameters, value) {
+        def property = new XProperty(propertyName, new ParameterList((List) parameters), value)
+        property.prefix = propertyPrefix
+        return property
     }
 }
-

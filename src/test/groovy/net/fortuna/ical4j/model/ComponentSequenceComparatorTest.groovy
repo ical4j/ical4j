@@ -1,5 +1,7 @@
 package net.fortuna.ical4j.model
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.property.DtStamp
 import net.fortuna.ical4j.model.property.Sequence
 import spock.lang.Shared
