@@ -92,11 +92,15 @@ src/
 │   ├── transform/         # Data transformation
 │   ├── util/              # Utilities
 │   └── agent/             # User agent implementations
-├── main/groovy/           # Groovy DSL and extensions
 ├── test/java/             # Java tests
 ├── test/groovy/           # Groovy/Spock tests
 └── test/resources/        # Test resources and sample files
 ```
+
+The Groovy DSL (`ContentBuilder`, package `net.fortuna.ical4j.groovy.builder`), the Groovy extension methods and
+the list metaclasses are in the `ical4j-groovy` subproject (`ical4j-groovy/src/main/groovy/`), published as
+`org.mnode.ical4j:ical4j-groovy`. It is compiled with `invokedynamic` for Groovy 6; the core jar contains no
+Groovy bytecode, so it stays usable on Android below API 26.
 
 ## Code Patterns and Conventions
 
@@ -163,7 +167,7 @@ VEvent event = builder.vevent {
 ## Gradle Configuration
 
 ### Key Build Features
-- **Java Features**: Multiple optional feature sets (groovyDsl, schemaValidation, etc.)
+- **Java Features**: Multiple optional feature sets (filterExpressions, schemaValidation, etc.)
 - **Testing**: JUnit Platform with Spock integration
 - **Coverage**: Jacoco with 70% minimum threshold (non-failing)
 - **Publishing**: Maven Central deployment

@@ -29,12 +29,18 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package net.fortuna.ical4j.model
+package net.fortuna.ical4j.groovy.builder
+
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
+import net.fortuna.ical4j.model.Parameter
 
 /**
- * A factory for creating ParameterList instances in Groovy.
+ * An abstract factory for creating property instances in Groovy.
  * This class extends AbstractFactory and provides methods to create
- * and manage ParameterList objects within a Groovy builder context.
+ * and manage property objects within a Groovy builder context.
  *
  * $Id$
  *
@@ -43,16 +49,31 @@ package net.fortuna.ical4j.model
  * @author fortuna
  *
  */
-class ParameterListFactory extends AbstractFactory {
+abstract class AbstractPropertyFactory extends AbstractFactory {
 
-    Object newInstance(FactoryBuilderSupport builder, Object name, Object value, Map attributes) throws InstantiationException, IllegalAccessException {
-        return new ArrayList<Parameter>()
+    def propertyPrefix
+
+    Object newInstance(FactoryBuilderSupport builder, name, value, Map attributes) throws InstantiationException,
+            IllegalAccessException {
+        def parameters = attributes.remove('parameters')
+        if (parameters == null) {
+            parameters = []
+        }
+
+        String propValue = attributes.remove('value')
+        if (propValue != null) {
+            return newInstance(parameters, propValue)
+        } else {
+            return newInstance(parameters, value)
+        }
     }
-    
-    void setChild(FactoryBuilderSupport build, Object parent, Object child) {
+
+    protected abstract Object newInstance(parameters, value)
+
+    @Override
+    void setChild(FactoryBuilderSupport build, parent, child) {
         if (child instanceof Parameter) {
             parent.add(child)
         }
     }
 }
-

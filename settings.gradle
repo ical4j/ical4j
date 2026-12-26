@@ -9,3 +9,7 @@ pluginManagement {
 }
 
 rootProject.name = 'ical4j'
+
+// The Groovy DSL and extensions, published as org.mnode.ical4j:ical4j-groovy. Kept out of the core jar so
+// that its invokedynamic bytecode doesn't reach consumers that can't load it (Android below API 26, #1029).
+include 'ical4j-groovy'

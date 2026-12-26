@@ -21,7 +21,6 @@ module ical4j.core {
     requires static org.jspecify;
     requires static com.github.benmanes.caffeine;
     requires static org.jparsec;
-    requires static org.codehaus.groovy;
 //    requires static json.sKema;
 
     exports net.fortuna.ical4j.filter;

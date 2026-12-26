@@ -1,7 +1,8 @@
 package net.fortuna.ical4j.data
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.model.Calendar
-import net.fortuna.ical4j.model.ContentBuilder
 import net.fortuna.ical4j.model.TimeZoneRegistryFactory
 import spock.lang.Specification
 

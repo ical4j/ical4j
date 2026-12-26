@@ -1,5 +1,9 @@
-package net.fortuna.ical4j.model
+package net.fortuna.ical4j.groovy.builder
 
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
 /**
  * A wrapper for the ComponentFactory that allows it to be used as a factory in Groovy's FactoryBuilderSupport.
  * This class extends AbstractFactory and provides methods to create new instances of components.

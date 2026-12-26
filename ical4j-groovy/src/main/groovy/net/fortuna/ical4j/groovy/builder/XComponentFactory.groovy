@@ -29,47 +29,53 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package net.fortuna.ical4j.model.property
+package net.fortuna.ical4j.groovy.builder
 
-import net.fortuna.ical4j.model.Parameter
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
+import net.fortuna.ical4j.model.Property
+import net.fortuna.ical4j.model.PropertyList
 
 /**
- * An abstract factory for creating property instances in Groovy.
+ * A factory for creating XComponent instances in Groovy.
  * This class extends AbstractFactory and provides methods to create
- * and manage property objects within a Groovy builder context.
- *
- * $Id$
- *
- * Created on: 03/08/2009
+ * and manage XComponent objects within a Groovy builder context.
  *
  * @author fortuna
  *
  */
-abstract class AbstractPropertyFactory extends AbstractFactory {
+class XComponentFactory extends AbstractFactory {
 
-    def propertyPrefix
 
-    Object newInstance(FactoryBuilderSupport builder, name, value, Map attributes) throws InstantiationException,
-            IllegalAccessException {
-        def parameters = attributes.remove('parameters')
-        if (parameters == null) {
-            parameters = []
-        }
-
-        String propValue = attributes.remove('value')
-        if (propValue != null) {
-            return newInstance(parameters, propValue)
-        } else {
-            return newInstance(parameters, value)
-        }
-    }
-
-    protected abstract Object newInstance(parameters, value)
-
-    @Override
-    void setChild(FactoryBuilderSupport build, parent, child) {
-        if (child instanceof Parameter) {
-            parent.add(child)
-        }
-    }
+     Object newInstance(FactoryBuilderSupport builder, Object name, Object value, Map attributes) throws InstantiationException, IllegalAccessException {
+         def component
+         if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, XComponent.class)) {
+             component = (XComponent) value.copy()
+         }
+         else {
+             def componentName = attributes.remove('name')
+             if (componentName == null) {
+                 componentName = value
+             }
+             def properties = attributes.remove('properties')
+             if (properties == null) {
+                 properties = []
+             }
+             component = newInstance(componentName, properties)
+         }
+         return component
+     }
+     
+     protected static Object newInstance(def name, def properties) {
+         return new XComponent((String) name, new PropertyList((List) properties))
+     }
+     
+     void setChild(FactoryBuilderSupport build, Object parent, Object child) {
+         if (child instanceof Property) {
+             parent.add(child)
+         }
+     }
 }
+

@@ -32,6 +32,8 @@
 package net.fortuna.ical4j.model
 
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import spock.lang.Specification
 
 class ModelSerializationSpec extends Specification {

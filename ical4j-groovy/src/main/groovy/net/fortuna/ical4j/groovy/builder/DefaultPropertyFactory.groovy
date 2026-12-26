@@ -29,49 +29,43 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package net.fortuna.ical4j.model.property
+package net.fortuna.ical4j.groovy.builder
 
-
+import net.fortuna.ical4j.model.*
+import net.fortuna.ical4j.model.component.*
+import net.fortuna.ical4j.model.parameter.*
+import net.fortuna.ical4j.model.property.*
 import net.fortuna.ical4j.model.ParameterList
+import net.fortuna.ical4j.model.Property
 
 /**
- * A factory for creating XProperty instances in Groovy.
- * This class extends AbstractPropertyFactory and provides methods to create
- * and manage XProperty objects within a Groovy builder context.
- *
- * $Id$
- *
- * Created on: 02/08/2009
+ * * A factory for creating Property instances in Groovy.
+ * * This class extends AbstractPropertyFactory and provides methods to create
+ * * and manage Property objects within a Groovy builder context.
  *
  * @author fortuna
  *
  */
-class XPropertyFactory extends AbstractPropertyFactory {
+class DefaultPropertyFactory extends AbstractPropertyFactory {
 
-    final def propertyName
+	Class<? extends Property> klass
 
-    XPropertyFactory(propertyName) {
-        this.propertyName = propertyName
-    }
-
-    @Override
     Object newInstance(FactoryBuilderSupport builder, name, value, Map attributes) throws InstantiationException,
             IllegalAccessException {
         def property
-        if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, XProperty)) {
+        if (FactoryBuilderSupport.checkValueIsTypeNotString(value, name, klass)) {
             property = value.copy()
         } else if (attributes['value']) {
-            property = super.newInstance(builder, name, attributes.remove('value'), attributes)
+			property = super.newInstance(builder, name, attributes.remove('value'), attributes)
         } else {
-            property = super.newInstance(builder, name, value, attributes)
+			property = super.newInstance(builder, name, value, attributes)
         }
-        return property
-    }
-
-    @Override
-    protected Object newInstance(parameters, value) {
-        def property = new XProperty(propertyName, new ParameterList((List) parameters), value)
         property.prefix = propertyPrefix
         return property
+    }
+    
+    protected Object newInstance(parameters, value) {
+		def constructor = klass.getConstructor(ParameterList, String)
+        constructor.newInstance(new ParameterList((List) parameters), value)
     }
 }

@@ -1,6 +1,7 @@
 package net.fortuna.ical4j.model.component
 
-import net.fortuna.ical4j.model.ContentBuilder
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import spock.lang.Specification
 
 class ParticipantFactoryTest extends Specification {

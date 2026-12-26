@@ -33,8 +33,9 @@
 
 package net.fortuna.ical4j.validate
 
+
+import net.fortuna.ical4j.groovy.builder.ContentBuilder
 import net.fortuna.ical4j.data.CalendarBuilder
-import net.fortuna.ical4j.model.ContentBuilder
 import net.fortuna.ical4j.model.property.DtStamp
 import net.fortuna.ical4j.model.property.Uid
 import net.fortuna.ical4j.util.CompatibilityHints
