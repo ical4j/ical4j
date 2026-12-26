@@ -956,7 +956,8 @@ public class Recur<T extends Temporal> implements Serializable {
      * BYDAY and BYHOUR limit an HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments
      * between two of those hours can be more than the search steps through one at a time (thousands of them, against
      * a limit of {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first
-     * increment that is, instead of the next increment.
+     * increment that is, instead of the next increment. A DAILY rule is limited to some days in the same way, such as
+     * 29 February, but BYHOUR expands its days.
      *
      * @param seed       the start date of the first instance of this recurrence
      * @param candidate  the candidate seed that has no dates
@@ -965,9 +966,10 @@ public class Recur<T extends Temporal> implements Serializable {
      * @return the multiplier to use, which is not less than {@code multiplier}, or -1 to end the search
      */
     long skipExcludedHours(final T seed, final T candidate, final long multiplier, final AtomicInteger budget) {
-        if (!isSubDaily() || rscale != null || (dayList.isEmpty() && monthList.isEmpty() && hourList.isEmpty()
-                && monthDayList.isEmpty() && yearDayList.isEmpty())
-                || !candidate.isSupported(ChronoField.NANO_OF_DAY)
+        final boolean daily = frequency == Frequency.DAILY;
+        if (!(daily || isSubDaily()) || rscale != null || (dayList.isEmpty() && monthList.isEmpty()
+                && (daily || hourList.isEmpty()) && monthDayList.isEmpty() && yearDayList.isEmpty())
+                || !(daily || candidate.isSupported(ChronoField.NANO_OF_DAY))
                 || !candidate.isSupported(ChronoField.DAY_OF_WEEK)
                 || !candidate.isSupported(ChronoField.MONTH_OF_YEAR)) {
             return multiplier;
@@ -980,8 +982,11 @@ public class Recur<T extends Temporal> implements Serializable {
         for (int i = 0; budget.getAndDecrement() > 0; i++) {
             if (!isLimitedDay(limited)) {
                 // set the time last: a day that starts after a DST gap must not move the start of the next day
-                limited = withEarlierOffsetAtOverlap(limited.plus(1, ChronoUnit.DAYS).with(ChronoField.NANO_OF_DAY, 0));
-            } else if (!isLimitedHour(limited)) {
+                limited = limited.plus(1, ChronoUnit.DAYS);
+                if (limited.isSupported(ChronoField.NANO_OF_DAY)) {
+                    limited = withEarlierOffsetAtOverlap(limited.with(ChronoField.NANO_OF_DAY, 0));
+                }
+            } else if (!daily && !isLimitedHour(limited)) {
                 dayFound = true;
                 // add the rest of the hour: setting its start would repeat an hour that a 30 minute DST overlap splits
                 limited = limited.plus(
