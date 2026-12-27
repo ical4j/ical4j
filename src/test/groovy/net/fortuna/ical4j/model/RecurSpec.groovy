@@ -693,6 +693,48 @@ class RecurSpec extends Specification {
         System.clearProperty(Recur.KEY_MAX_INCREMENT_COUNT)
     }
 
+    @Unroll
+    def 'test DAILY rule finds days more than maxincrementcount away: #rule from #seed'() {
+        given: 'a recurrence rule'
+        Recur recur = [rule]
+        def start = TemporalAdapter.parse(seed).temporal
+        def dates = expected.collect { TemporalAdapter.parse(it).temporal }
+
+        expect: 'the days are found'
+        recur.getDates(start, start, start.plusYears(20), dates.size()) == dates
+        recur.getNextDate(start, start) == dates.find { it != start }
+
+        where:
+        rule                                            | seed              | expected
+        'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29'            | '20210101'        | ['20240229', '20280229', '20320229']
+        'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29'            | '20240229T100000' | ['20240229T100000', '20280229T100000']
+        'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYHOUR=8,9' | '20210101T100000' | ['20240229T080000', '20240229T090000', '20280229T080000']
+        'FREQ=DAILY;BYMONTH=6;BYMONTHDAY=13;BYDAY=FR'   | '20260101T100000' | ['20310613T100000', '20360613T100000', '20420613T100000']
+        'FREQ=DAILY;INTERVAL=2;BYYEARDAY=366'           | '20210101'        | ['20241231', '20321231']
+    }
+
+    @Timeout(5)
+    def 'test DAILY rule finds a distant day for a ZonedDateTime seed'() {
+        given: 'a zoned seed'
+        ZoneId zoneId = ZoneId.of('America/New_York')
+        ZonedDateTime seed = ZonedDateTime.of(2021, 1, 1, 0, 0, 0, 0, zoneId)
+
+        expect: 'the next leap day is found'
+        new Recur<ZonedDateTime>('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29').getNextDate(seed, seed) ==
+                ZonedDateTime.of(2024, 2, 29, 0, 0, 0, 0, zoneId)
+    }
+
+    @Timeout(5)
+    def 'test DAILY rule with no matching day has no dates'() {
+        given: 'a rule for 30 February'
+        Recur<LocalDate> recur = ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30']
+        def seed = LocalDate.of(2026, 1, 1)
+
+        expect: 'the search ends without a date'
+        recur.getDates(seed, seed.plusYears(5)) == []
+        recur.getNextDate(seed, seed) == null
+    }
+
     def 'test BYDAY with MINUTELY precision'() {
         given: 'a recurrence rule'
         Recur<LocalDateTime> recur = new Recur.Builder<LocalDateTime>().frequency(Frequency.DAILY).interval(1)
