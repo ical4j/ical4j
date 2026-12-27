@@ -74,6 +74,11 @@ public class CalendarParserImpl implements CalendarParser {
 
     private static final String UNEXPECTED_TOKEN_MESSAGE = "Expected [{0}], read [{1}]";
 
+    /**
+     * A byte order mark as read by the tokeniser, decoded as UTF-8 and as a single byte charset.
+     */
+    private static final String[] BYTE_ORDER_MARKS = {"\uFEFF", "\u00EF\u00BB\u00BF"};
+
     private final Logger log = LoggerFactory.getLogger(CalendarParserImpl.class);
 
     private final ComponentListParser componentListParser = new ComponentListParser();
@@ -192,11 +197,18 @@ public class CalendarParserImpl implements CalendarParser {
             URISyntaxException, ParserException {
 
         // BEGIN:VCALENDAR
-        int ntok = assertToken(tokeniser, in, Calendar.BEGIN, false, true);
+        int ntok = assertToken(tokeniser, in, Calendar.BEGIN, true, true);
         while (ntok != StreamTokenizer.TT_EOF) {
             parseCalendar(tokeniser, in, handler);
             absorbWhitespace(tokeniser, in);
             ntok = nextToken(tokeniser, in, true);
+            if (ntok != StreamTokenizer.TT_EOF) {
+                // every calendar in the stream opens with its own BEGIN delimiter (RFC 5545 section 3.4), so
+                // read the next one as that delimiter rather than taking any content line following the first
+                // calendar as the start of another..
+                tokeniser.pushBack();
+                ntok = assertToken(tokeniser, in, Calendar.BEGIN, true, false);
+            }
         }
     }
 
@@ -618,13 +630,14 @@ public class CalendarParserImpl implements CalendarParser {
         int ntok;
         if(isBeginToken) {
             ntok = skipNewLines(tokeniser, in, token);
-            sval = getSvalIgnoringBom(tokeniser, in, token);
+            sval = stripBom(tokeniser.sval);
         } else {
             ntok = assertToken(tokeniser, in, StreamTokenizer.TT_WORD);
-            // trailing whitespace on a BEGIN/END line (or a folded whitespace-only line after it) is a word
-            // character to the tokeniser, so strip it before comparing (#175)..
-            sval = tokeniser.sval != null ? tokeniser.sval.stripTrailing() : null;
+            sval = tokeniser.sval;
         }
+        // trailing whitespace on a BEGIN/END line (or a folded whitespace-only line after it) is a word
+        // character to the tokeniser, so strip it before comparing (#175)..
+        sval = sval != null ? sval.stripTrailing() : null;
 
         if (ignoreCase) {
             if (!token.equalsIgnoreCase(sval)) {
@@ -665,20 +678,23 @@ public class CalendarParserImpl implements CalendarParser {
     }
 
     /**
-     * Ignore BOM character.
-     * 
-     * @param tokeniser
-     * @param in
-     * @param token
-     * @return
+     * Removes a byte order mark from the start of a token, so that the delimiter following it is read as that
+     * delimiter rather than as a name of its own. A UTF-8 mark decodes to {@code U+FEFF}, which is not a word
+     * character to the tokeniser and is skipped with the other leading non-word tokens, but a reader for a
+     * charset that does not recognise it decodes its bytes as word characters instead.
+     *
+     * @param sval a token read by the tokeniser
+     * @return the token without a leading byte order mark
      */
-    private String getSvalIgnoringBom(StreamTokenizer tokeniser, Reader in, String token) {
-        if(tokeniser.sval != null) {
-            if(tokeniser.sval.contains(token)) {
-                return token;
+    private static @Nullable String stripBom(final @Nullable String sval) {
+        if (sval != null) {
+            for (String bom : BYTE_ORDER_MARKS) {
+                if (sval.startsWith(bom)) {
+                    return sval.substring(bom.length());
+                }
             }
         }
-        return tokeniser.sval;
+        return sval;
     }
 
     /**
