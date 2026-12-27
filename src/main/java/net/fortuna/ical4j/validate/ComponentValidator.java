@@ -39,8 +39,10 @@ import net.fortuna.ical4j.model.parameter.Value;
 import net.fortuna.ical4j.model.property.DateProperty;
 
 import java.io.Serializable;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -266,8 +268,33 @@ public class ComponentValidator<T extends Component> extends AbstractValidator<T
     }
 
     /**
+     * Validates the sub-components of a calendar component: adds an ERROR {@link ValidationEntry} for each
+     * sub-component with a name the component's definition doesn't permit.
+     * <p>
+     * {@link net.fortuna.ical4j.model.ComponentFactory} drops sub-components by default, so only the components
+     * whose factory keeps them can hold one that doesn't belong there.
+     *
+     * @param target the parent component containing the sub-components
+     * @param result the validation result to append entries to
+     * @param allowed the sub-component names the component's definition permits
+     */
+    public static void validateSubComponents(ComponentContainer<?> target, ValidationResult result,
+                                             String... allowed) {
+        // component names are case-insensitive - RFC 5545 section 3.1..
+        Set<String> permitted = Arrays.stream(allowed).map(name -> name.toUpperCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        var context = ((Component) target).getName();
+        target.getComponentList().getAll().stream().map(c -> c.getName().toUpperCase(Locale.ROOT))
+                .filter(name -> !permitted.contains(name))
+                .forEach(name -> result.getEntries().add(new ValidationEntry(
+                        "Sub-component [" + name + "] is not applicable for " + context,
+                        ValidationEntry.Severity.ERROR, context)));
+    }
+
+    /**
      * Validates VTIMEZONE observance structure:
      * <ul>
+     *   <li>Adds an ERROR {@link ValidationEntry} for each sub-component that is not an observance.</li>
      *   <li>Adds an ERROR {@link ValidationEntry} when neither STANDARD nor DAYLIGHT is present.</li>
      *   <li>Validates each observance against {@link #OBSERVANCE_ITIP} and aggregates entries.</li>
      * </ul>
@@ -276,6 +303,7 @@ public class ComponentValidator<T extends Component> extends AbstractValidator<T
      * @param result the validation result to append entries to
      */
     public static void validateObservances(VTimeZone target, ValidationResult result) {
+        validateSubComponents(target, result, Observance.STANDARD, Observance.DAYLIGHT);
         if (target.getComponent(Observance.STANDARD).isEmpty()
                 && target.getComponent(Observance.DAYLIGHT).isEmpty()) {
             result.getEntries().add(new ValidationEntry(

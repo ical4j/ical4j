@@ -281,6 +281,8 @@ public class VEvent extends CalendarComponent implements Prototype<VEvent>, Comp
     public ValidationResult validate(final boolean recurse) throws ValidationException {
         var result = ComponentValidator.VEVENT.validate(this);
         ComponentValidator.validateAlarms(this, true, result);
+        ComponentValidator.validateSubComponents(this, result, Component.VALARM, Component.PARTICIPANT,
+                Component.VLOCATION, Component.VRESOURCE);
         // validate that getAlarms() only contains VAlarm components
 //        final Iterator iterator = getAlarms().iterator();
 //        while (iterator.hasNext()) {

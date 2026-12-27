@@ -155,6 +155,7 @@ public class VAvailability extends CalendarComponent implements Prototype<VAvail
     @Override
     public ValidationResult validate(final boolean recurse) throws ValidationException {
         var result = ComponentValidator.VAVAILABILITY.validate(this);
+        ComponentValidator.validateSubComponents(this, result, Component.AVAILABLE);
         if (recurse) {
             result = result.merge(validateProperties());
         }
