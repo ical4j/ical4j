@@ -42,6 +42,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -169,5 +170,24 @@ public class PeriodListTest {
             .add(new Period<>(start, start));
 
         assertTrue(periods.normalise().getPeriods().isEmpty());
+    }
+
+    /**
+     * All-day periods are retained when other periods in the list are combined.
+     */
+    @Test
+    public void testNormaliseRetainsAllDayPeriods() {
+        Period<Temporal> allDay = new Period<>(LocalDate.parse("2026-07-08"), LocalDate.parse("2026-07-09"));
+
+        PeriodList<Temporal> periods = new PeriodList<Temporal>()
+            .add(allDay)
+            .add(new Period<>(Instant.parse("2026-07-06T09:00:00Z"), Instant.parse("2026-07-06T10:00:00Z")))
+            .add(new Period<>(Instant.parse("2026-07-06T09:30:00Z"), Instant.parse("2026-07-06T10:30:00Z")));
+
+        PeriodList<Temporal> expected = new PeriodList<Temporal>()
+            .add(new Period<>(Instant.parse("2026-07-06T09:00:00Z"), Instant.parse("2026-07-06T10:30:00Z")))
+            .add(allDay);
+
+        assertEquals(expected, periods.normalise());
     }
 }
