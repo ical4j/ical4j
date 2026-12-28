@@ -166,6 +166,8 @@ public class PeriodList<T extends Temporal> implements Serializable {
         for (Period<T> period1 : periods) {
             period = period1;
             if (!TemporalAdapter.isDateTimePrecision(period.getStart())) {
+                // all-day periods are not combined with others, but must be retained..
+                newList = newList.add(period);
                 continue;
             }
             if (period.isEmpty()) {
