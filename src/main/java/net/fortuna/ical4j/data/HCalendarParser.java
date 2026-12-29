@@ -179,26 +179,39 @@ public class HCalendarParser implements CalendarParser {
             LOG.warn("XML parser does not support ACCESS_EXTERNAL_* attributes; XXE protection may be reduced.", e);
         }
 
-        XPATH_METHOD = compileExpression("//*[contains(@class, 'method')]");
-        XPATH_VEVENTS = compileExpression("//*[contains(@class, 'vevent')]");
-        XPATH_DTSTART = compileExpression(".//*[contains(@class, 'dtstart')]");
-        XPATH_DTEND = compileExpression(".//*[contains(@class, 'dtend')]");
-        XPATH_DURATION = compileExpression(".//*[contains(@class, 'duration')]");
-        XPATH_SUMMARY = compileExpression(".//*[contains(@class, 'summary')]");
-        XPATH_UID = compileExpression(".//*[contains(@class, 'uid')]");
-        XPATH_DTSTAMP = compileExpression(".//*[contains(@class, 'dtstamp')]");
-        XPATH_CATEGORY = compileExpression(".//*[contains(@class, 'category')]");
-        XPATH_LOCATION = compileExpression(".//*[contains(@class, 'location')]");
-        XPATH_URL = compileExpression(".//*[contains(@class, 'url')]");
-        XPATH_DESCRIPTION = compileExpression(".//*[contains(@class, 'description')]");
-        XPATH_LAST_MODIFIED = compileExpression(".//*[contains(@class, 'last-modified')]");
-        XPATH_STATUS = compileExpression(".//*[contains(@class, 'status')]");
-        XPATH_CLASS = compileExpression(".//*[contains(@class, 'class')]");
-        XPATH_ATTENDEE = compileExpression(".//*[contains(@class, 'attendee')]");
-        XPATH_CONTACT = compileExpression(".//*[contains(@class, 'contact')]");
-        XPATH_ORGANIZER = compileExpression(".//*[contains(@class, 'organizer')]");
-        XPATH_SEQUENCE = compileExpression(".//*[contains(@class, 'sequence')]");
-        XPATH_ATTACH = compileExpression(".//*[contains(@class, 'attach')]");
+        XPATH_METHOD = compileClassExpression("//", "method");
+        XPATH_VEVENTS = compileClassExpression("//", "vevent");
+        XPATH_DTSTART = compileClassExpression(".//", "dtstart");
+        XPATH_DTEND = compileClassExpression(".//", "dtend");
+        XPATH_DURATION = compileClassExpression(".//", "duration");
+        XPATH_SUMMARY = compileClassExpression(".//", "summary");
+        XPATH_UID = compileClassExpression(".//", "uid");
+        XPATH_DTSTAMP = compileClassExpression(".//", "dtstamp");
+        XPATH_CATEGORY = compileClassExpression(".//", "category");
+        XPATH_LOCATION = compileClassExpression(".//", "location");
+        XPATH_URL = compileClassExpression(".//", "url");
+        XPATH_DESCRIPTION = compileClassExpression(".//", "description");
+        XPATH_LAST_MODIFIED = compileClassExpression(".//", "last-modified");
+        XPATH_STATUS = compileClassExpression(".//", "status");
+        XPATH_CLASS = compileClassExpression(".//", "class");
+        XPATH_ATTENDEE = compileClassExpression(".//", "attendee");
+        XPATH_CONTACT = compileClassExpression(".//", "contact");
+        XPATH_ORGANIZER = compileClassExpression(".//", "organizer");
+        XPATH_SEQUENCE = compileClassExpression(".//", "sequence");
+        XPATH_ATTACH = compileClassExpression(".//", "attach");
+    }
+
+    /**
+     * @param axis the location path the class name is matched on, e.g. {@code ".//"}
+     * @param className an hCalendar root or property class name
+     * @return an expression matching the elements that carry the class name
+     */
+    private static XPathExpression compileClassExpression(String axis, String className) {
+        // class holds a set of space separated tokens, so a root or property name is matched as a whole
+        // token. contains() alone also matches a name that is part of an unrelated class name, e.g.
+        // "summary-heading" for "summary" or "xvevent" for "vevent"..
+        return compileExpression(axis + "*[contains(concat(' ', normalize-space(@class), ' '), ' "
+                + className + " ')]");
     }
 
     private static XPathExpression compileExpression(String expr) {
