@@ -75,9 +75,12 @@ public class CalendarParserImpl implements CalendarParser {
     private static final String UNEXPECTED_TOKEN_MESSAGE = "Expected [{0}], read [{1}]";
 
     /**
-     * A byte order mark as read by the tokeniser, decoded as UTF-8 and as a single byte charset.
+     * A byte order mark as read by the tokeniser: decoded as UTF-8, and as the single byte charsets that decode
+     * its bytes to word characters (ISO-8859-1 and windows-1252, windows-1250, windows-1251, windows-1253 and
+     * ISO-8859-7, ISO-8859-2, and IBM850 and IBM852).
      */
-    private static final String[] BYTE_ORDER_MARKS = {"\uFEFF", "\u00EF\u00BB\u00BF"};
+    private static final String[] BYTE_ORDER_MARKS = {"\uFEFF", "\u00EF\u00BB\u00BF", "\u010F\u00BB\u017C",
+            "\u043F\u00BB\u0457", "\u03BF\u00BB\u038F", "\u010F\u0165\u017C", "\u00B4\u2557\u2510"};
 
     private final Logger log = LoggerFactory.getLogger(CalendarParserImpl.class);
 
@@ -205,9 +208,12 @@ public class CalendarParserImpl implements CalendarParser {
             if (ntok != StreamTokenizer.TT_EOF) {
                 // every calendar in the stream opens with its own BEGIN delimiter (RFC 5545 section 3.4), so
                 // read the next one as that delimiter rather than taking any content line following the first
-                // calendar as the start of another..
-                tokeniser.pushBack();
-                ntok = assertToken(tokeniser, in, Calendar.BEGIN, true, false);
+                // calendar as the start of another. Each file of a set that was joined carries its own byte
+                // order mark, so strip one here as well as before the first calendar..
+                if (ntok != StreamTokenizer.TT_WORD || !isDelimiter(stripBom(tokeniser.sval), Calendar.BEGIN)) {
+                    throw new ParserException(MessageFormat.format(UNEXPECTED_TOKEN_MESSAGE, Calendar.BEGIN,
+                            ntok == StreamTokenizer.TT_WORD ? tokeniser.sval : ntok), getLineNumber(tokeniser, in));
+                }
             }
         }
     }
