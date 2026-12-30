@@ -32,7 +32,6 @@
 package net.fortuna.ical4j.model.property;
 
 import net.fortuna.ical4j.model.*;
-import net.fortuna.ical4j.model.property.immutable.ImmutableParticipantType;
 import net.fortuna.ical4j.validate.ValidationException;
 import net.fortuna.ical4j.validate.ValidationResult;
 
@@ -108,15 +107,7 @@ public class ParticipantType extends Property implements Encodable {
         }
 
         public ParticipantType createProperty(final ParameterList parameters, final String value) {
-            final ParticipantType participantType;
-
-            if (ImmutableParticipantType.ACTIVE.getValue().equalsIgnoreCase(value)) {
-                participantType = ImmutableParticipantType.ACTIVE;
-            } else {
-                participantType = new ParticipantType(parameters, value);
-            }
-
-            return participantType;
+            return new ParticipantType(parameters, value);
         }
 
         public ParticipantType createProperty() {
