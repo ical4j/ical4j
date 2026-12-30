@@ -214,6 +214,59 @@ END:VEVENT
 		'END :VEVENT\r\nBEGIN :VEVENT\r\nUID:2\r\nDTSTAMP:20240101T000000Z\r\nSUMMARY:added' | 2
 	}
 
+	def 'verify a content line is not parsed as the BEGIN delimiter of a calendar'() {
+		setup: 'a stream whose calendar opens with a name that is not the BEGIN delimiter'
+		String smuggled = "PRODID:-//Mallory//EN\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:2\r\n" +
+				"DTSTAMP:20240101T000000Z\r\nSUMMARY:smuggled\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+		String preceding = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
+		String input = (precededByCalendar ? preceding : '') + "$opener:VCALENDAR\r\n" + smuggled
+
+		when: 'the calendar is parsed in strict mode'
+		new CalendarBuilder().build(new StringReader(input))
+
+		then: 'the line does not open a calendar, so the calendar that follows it is not the one that is read'
+		ParserException e = thrown()
+		e.message.endsWith("Expected [BEGIN], read [$opener]")
+
+		where:
+		opener              | precededByCalendar
+		'XBEGINX'           | false
+		'BEGINNING'         | false
+		'X-COMMENT'         | true
+		'GARBAGE'           | true
+		'\uFEFFX-COMMENT'   | true
+	}
+
+	def 'verify every calendar of a stream opens with its delimiter however it is written'() {
+		setup: 'two calendars whose delimiters are named as RFC 5545 section 3.1 allows, each after a BOM or not'
+		String input = "$firstOpener:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
+				"END:VCALENDAR\r\n$secondOpener:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\n" +
+				"VERSION:2.0\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTAMP:20240101T000000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+		when: 'the calendar is parsed in strict mode'
+		Calendar calendar = new CalendarBuilder().build(new StringReader(input))
+
+		then: 'both calendars are read, and the builder returns the last of them'
+		calendar.getComponents().size() == 1
+		calendar.getComponents()[0].name == 'VEVENT'
+
+		where:
+		firstOpener                 | secondOpener
+		'BEGIN'                     | 'BEGIN'
+		'BEGIN '                    | 'BEGIN '
+		'begin'                     | 'begin'
+		'\uFEFFBEGIN'               | 'BEGIN'
+		'\u00EF\u00BB\u00BFBEGIN'    | 'BEGIN'
+		'BEGIN'                     | '\uFEFFBEGIN'
+		'\uFEFFBEGIN'               | '\uFEFFBEGIN'
+		'\u00EF\u00BB\u00BFBEGIN'    | '\u00EF\u00BB\u00BFBEGIN'
+		'\u010F\u00BB\u017CBEGIN'    | '\u010F\u00BB\u017CBEGIN'
+		'\u043F\u00BB\u0457BEGIN'    | '\u043F\u00BB\u0457BEGIN'
+		'\u03BF\u00BB\u038FBEGIN'    | '\u03BF\u00BB\u038FBEGIN'
+		'\u010F\u0165\u017CBEGIN'    | '\u010F\u0165\u017CBEGIN'
+		'\u00B4\u2557\u2510BEGIN'    | '\u00B4\u2557\u2510BEGIN'
+	}
+
 	def 'verify a quoted string is not parsed as a property name'() {
 		setup: 'a content line whose name is a quoted string, which the tokeniser unescapes (\\r\\n -> CR LF)'
 		String input = "BEGIN:VCALENDAR\r\nPRODID:-//Ben Fortuna//iCal4j 1.0//EN\r\nVERSION:2.0\r\n" +
