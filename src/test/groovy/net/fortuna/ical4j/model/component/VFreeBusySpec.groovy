@@ -37,6 +37,7 @@ import net.fortuna.ical4j.model.Calendar
 import net.fortuna.ical4j.model.Component
 import spock.lang.Specification
 
+import java.time.Duration
 import java.time.Instant
 import java.util.TimeZone
 
@@ -154,6 +155,36 @@ class VFreeBusySpec extends Specification {
 		'Europe/Moscow'	| '2024-03-30T12:00:00Z'	| '2024-03-31T12:00:00Z'	| ['20240330T210000Z/20240331T080000Z']
 	}
 
+	def 'an all-day event stays busy when other events overlap each other'() {
+		setup: 'an all-day event on 8 July and two overlapping meetings on 6 July'
+		def originalDefault = TimeZone.default
+		TimeZone.setDefault(TimeZone.getTimeZone(defaultTimeZone))
+		Calendar calendar = allDayAndOverlappingMeetingsCalendar()
+		Instant start = Instant.parse('2026-07-06T00:00:00Z')
+		Instant end = Instant.parse('2026-07-11T00:00:00Z')
+
+		when: 'busy time and free time are requested for the week'
+		VFreeBusy busy = new VFreeBusy(new VFreeBusy(start, end), calendar.getComponents(Component.VEVENT))
+		VFreeBusy free = new VFreeBusy(new VFreeBusy(start, end, Duration.ofHours(1)),
+				calendar.getComponents(Component.VEVENT))
+
+		then: 'the all-day event is busy time'
+		busy.getProperties(FREEBUSY)*.value == expectedBusy
+		free.getProperties(FREEBUSY)*.value == expectedFree
+
+		cleanup:
+		TimeZone.setDefault(originalDefault)
+
+		where:
+		defaultTimeZone << ['UTC', 'Europe/Berlin']
+		expectedBusy << [
+				['20260706T090000Z/20260706T103000Z,20260708T000000Z/20260709T000000Z'],
+				['20260706T090000Z/20260706T103000Z,20260707T220000Z/20260708T220000Z']]
+		expectedFree << [
+				['20260706T000000Z/20260706T090000Z,20260706T103000Z/20260708T000000Z,20260709T000000Z/20260711T000000Z'],
+				['20260706T000000Z/20260706T090000Z,20260706T103000Z/20260707T220000Z,20260708T220000Z/20260711T000000Z']]
+	}
+
 	/**
 	 * The calendar from #688: a daily event from 22:00 to 06:00, which spans eight hours of a normal night,
 	 * but only seven hours on 2024-03-30, the night of the Berlin spring transition.
@@ -191,6 +222,34 @@ class VFreeBusySpec extends Specification {
 				dtstamp('20240101T000000Z')
 				dtstart('20240331T040000Z')
 				dtend('20240331T080000Z')
+			}
+		}
+	}
+
+	/**
+	 * An all-day event without TRANSP, so opaque by default, and two meetings that overlap on another day.
+	 */
+	private Calendar allDayAndOverlappingMeetingsCalendar() {
+		builder.calendar {
+			prodid('-//Ben Fortuna//iCal4j 1.0//EN')
+			version('2.0')
+			vevent {
+				uid('1')
+				dtstamp('20260101T000000Z')
+				dtstart('20260708', parameters: parameters { value('DATE') })
+				dtend('20260709', parameters: parameters { value('DATE') })
+			}
+			vevent {
+				uid('2')
+				dtstamp('20260101T000000Z')
+				dtstart('20260706T090000Z')
+				dtend('20260706T100000Z')
+			}
+			vevent {
+				uid('3')
+				dtstamp('20260101T000000Z')
+				dtstart('20260706T093000Z')
+				dtend('20260706T103000Z')
 			}
 		}
 	}
