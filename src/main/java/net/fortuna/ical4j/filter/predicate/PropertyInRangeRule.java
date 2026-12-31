@@ -35,6 +35,7 @@ package net.fortuna.ical4j.filter.predicate;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.PropertyContainer;
 
+import java.util.List;
 import java.util.function.Predicate;
 
 /**
@@ -62,12 +63,15 @@ public class PropertyInRangeRule<T extends PropertyContainer> implements Predica
 
     @Override
     public boolean test(T t) {
+        // compare only the property the bounds are for, as other properties are ordered by name
+        List<Property> properties = lowerBound instanceof Property
+                ? t.getProperties(((Property) lowerBound).getName()) : t.getProperties();
         if (inclusive) {
-            return t.getProperties().stream()
-                    .anyMatch(p -> lowerBound.compareTo(p) < 0 && upperBound.compareTo(p) > 0);
-        } else {
-            return t.getProperties().stream()
+            return properties.stream()
                     .anyMatch(p -> lowerBound.compareTo(p) <= 0 && upperBound.compareTo(p) >= 0);
+        } else {
+            return properties.stream()
+                    .anyMatch(p -> lowerBound.compareTo(p) < 0 && upperBound.compareTo(p) > 0);
         }
     }
 }

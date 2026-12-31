@@ -34,6 +34,7 @@ package net.fortuna.ical4j.filter.predicate;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.PropertyContainer;
 
+import java.util.List;
 import java.util.function.Predicate;
 
 /**
@@ -58,10 +59,14 @@ public class PropertyGreaterThanRule<T extends PropertyContainer> implements Pre
 
     @Override
     public boolean test(T t) {
+        // compare only the property the bound is for, as other properties are ordered by name
+        List<Property> properties = comparable instanceof Property
+                ? t.getProperties(((Property) comparable).getName()) : t.getProperties();
+        // a negative result means the property is greater than the bound..
         if (inclusive) {
-            return t.getProperties().stream().anyMatch(p -> comparable.compareTo(p) < 0);
+            return properties.stream().anyMatch(p -> comparable.compareTo(p) <= 0);
         } else {
-            return t.getProperties().stream().anyMatch(p -> comparable.compareTo(p) <= 0);
+            return properties.stream().anyMatch(p -> comparable.compareTo(p) < 0);
         }
     }
 }
