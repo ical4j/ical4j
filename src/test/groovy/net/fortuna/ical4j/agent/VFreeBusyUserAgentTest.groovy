@@ -57,7 +57,7 @@ class VFreeBusyUserAgentTest extends Specification {
         calendar.getRequiredProperty(Property.METHOD) == PUBLISH
 
         and: 'the sequence property is present on all components'
-        calendar.getComponents().each { it.getProperty(Property.SEQUENCE).isPresent() }
+        calendar.getComponents().every { it.getProperty(Property.SEQUENCE).isPresent() }
     }
 
     def "Request"() {
@@ -89,7 +89,7 @@ class VFreeBusyUserAgentTest extends Specification {
         calendar.getRequiredProperty(Property.METHOD) == REQUEST
 
         and: 'the sequence property is present on all components'
-        calendar.getComponents().each { it.getProperty(Property.SEQUENCE).isPresent() }
+        calendar.getComponents().every { it.getProperty(Property.SEQUENCE).isPresent() }
     }
 
     def "Delegate"() {
