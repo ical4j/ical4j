@@ -34,5 +34,30 @@ class WeekDaySpec extends Specification {
         '+2fr'            | '2fr'
         '-3SA'            | '-3SA'
         'Su'            | 'Su'
+        '53MO'          | '53MO'
+        '-53MO'         | '-53MO'
+    }
+
+    @Unroll
+    def 'assert parsing weekday value with an out-of-range offset [#weekdayString] is rejected'() {
+        when: 'a weekday with an offset outside the ordwk range of RFC 5545 section 3.3.10 is parsed'
+        new WeekDay(weekdayString)
+
+        then: 'it is rejected, rather than being read as a plain weekday or never matching'
+        thrown(IllegalArgumentException)
+
+        where:
+        weekdayString << ['0MO', '+0MO', '-0MO', '54MO', '-54MO', '999MO']
+    }
+
+    def 'assert a recurrence rule with an out-of-range BYDAY offset is rejected'() {
+        when:
+        new Recur(rule)
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        rule << ['FREQ=MONTHLY;BYDAY=0MO', 'FREQ=YEARLY;BYDAY=54MO']
     }
 }

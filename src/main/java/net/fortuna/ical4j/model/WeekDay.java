@@ -105,6 +105,15 @@ public class WeekDay implements Serializable {
         }
         if (value.length() > 2) {
             offset = Numbers.parseInt(value.substring(0, value.length() - 2));
+            // RFC 5545 section 3.3.10: weekdaynum = [[plus / minus] ordwk] weekday, where ordwk is
+            // 1 to 53. An offset of zero is not a plain weekday: accepting "0MO" would silently
+            // rewrite it to "MO" (every Monday), and an offset above 53 can never match, so the
+            // rule would silently produce no dates. Every other BYxxx list rejects out-of-range
+            // values when it is parsed (e.g. BYWEEKNO=54, BYMONTHDAY=0)..
+            if (offset == 0 || offset > 53 || offset < -53) {
+                throw new IllegalArgumentException("Invalid BYDAY value: [" + value
+                        + "] - offset must be between -53 and 53, excluding zero");
+            }
         } else {
             offset = 0;
         }
@@ -129,6 +138,12 @@ public class WeekDay implements Serializable {
      */
     public WeekDay(final WeekDay weekDay, final int offset) {
         Objects.requireNonNull(weekDay, "weekDay");
+        // an offset of zero is the plain weekday; any other offset is an ordwk (RFC 5545
+        // section 3.3.10), so it must be between -53 and 53..
+        if (offset > 53 || offset < -53) {
+            throw new IllegalArgumentException("Invalid BYDAY offset: [" + offset
+                    + "] - offset must be between -53 and 53");
+        }
         this.day = weekDay.getDay();
         this.offset = offset;
     }
