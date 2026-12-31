@@ -204,6 +204,8 @@ public class VToDo extends CalendarComponent implements Prototype<VToDo>, Compon
     public ValidationResult validate(final boolean recurse) throws ValidationException {
         var result = ComponentValidator.VTODO.validate(this);
         ComponentValidator.validateAlarms(this, true, result);
+        ComponentValidator.validateSubComponents(this, result, Component.VALARM, Component.PARTICIPANT,
+                Component.VLOCATION, Component.VRESOURCE);
 
         if (recurse) {
             result = result.merge(validateProperties());
