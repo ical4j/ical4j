@@ -116,6 +116,7 @@ final class RScalePeriods<T extends Temporal> {
     private final Map<DayOfWeek, Set<Integer>> weekDays;
 
     private final Set<Integer> hours;
+    private final Set<Integer> minutes;
 
     private final DayOfWeek weekStart;
 
@@ -143,6 +144,8 @@ final class RScalePeriods<T extends Temporal> {
             }
         }
         this.hours = new HashSet<>(recur.getHourList());
+        // BYMINUTE also limits a MINUTELY rule, but never excludes more than 59 periods of it
+        this.minutes = frequency == Frequency.SECONDLY ? new HashSet<>(recur.getMinuteList()) : Set.of();
         // RFC5545 3.3.10: the default value of WKST is MO
         final DayOfWeek wkst = WeekDay.getDayOfWeek(recur.getWeekStartDay());
         this.weekStart = wkst != null ? wkst : DayOfWeek.MONDAY;
@@ -270,7 +273,7 @@ final class RScalePeriods<T extends Temporal> {
         final long day = epochDay(period);
         if (isIncludedDay(day)) {
             if (isIncludedHour(period)) {
-                return index + 1;
+                return isIncludedMinute(period) ? index + 1 : firstNotBefore(seed, index + 1, nextIncludedMinute(period));
             }
             Temporal hour = period;
             for (int i = 0; i < MAX_EXCLUDED && !(isIncludedDay(epochDay(hour)) && isIncludedHour(hour)); i++) {
@@ -305,6 +308,16 @@ final class RScalePeriods<T extends Temporal> {
         final ZoneOffsetTransition change = nextClockChange(date);
         return change != null && TemporalAdapter.isBefore(change.getInstant(), hour)
                 ? date.plus(Duration.between(Instant.from(date), change.getInstant())) : hour;
+    }
+
+    private Temporal nextIncludedMinute(Temporal date) {
+        final long nanosPerMinute = ChronoUnit.MINUTES.getDuration().toNanos();
+        Temporal minute = date;
+        do {
+            minute = minute.plus(nanosPerMinute - minute.getLong(ChronoField.NANO_OF_DAY) % nanosPerMinute,
+                    ChronoUnit.NANOS);
+        } while (!isIncludedMinute(minute));
+        return minute;
     }
 
     /**
@@ -599,6 +612,10 @@ final class RScalePeriods<T extends Temporal> {
 
     private boolean isIncludedHour(Temporal date) {
         return hours.isEmpty() || hours.contains(date.get(ChronoField.HOUR_OF_DAY));
+    }
+
+    private boolean isIncludedMinute(Temporal date) {
+        return minutes.isEmpty() || minutes.contains(date.get(ChronoField.MINUTE_OF_HOUR));
     }
 
     private boolean isInMonths(long epochDay) {

@@ -627,6 +627,36 @@ class RecurSpec extends Specification {
     }
 
     @Unroll
+    def 'test SECONDLY rule finds minutes more than maxincrementcount away: #rule'() {
+        given: 'a recurrence rule'
+        Recur<LocalDateTime> recur = [rule]
+        def start = (LocalDateTime) TemporalAdapter.parse(seed).temporal
+        def dates = expected.collect { TemporalAdapter.parse(it).temporal }
+
+        expect: 'the minutes are found'
+        recur.getDates(start, start, start.plusYears(5), dates.size()) == dates
+        recur.getNextDate(start, start) == dates.find { it != start }
+
+        where:
+        rule                                                                | seed              | expected
+        'FREQ=SECONDLY;BYMINUTE=30'                                         | '20260101T090000' | ['20260101T093000', '20260101T093001']
+        'FREQ=SECONDLY;INTERVAL=20;BYMINUTE=0,50'                           | '20260101T090040' | ['20260101T090040', '20260101T095000', '20260101T095020']
+        'FREQ=SECONDLY;BYHOUR=9;BYMINUTE=30;BYSECOND=15'                    | '20260101T093015' | ['20260101T093015', '20260102T093015']
+        'FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=30'        | '20260101T090000' | ['20280229T093000', '20280229T093001']
+    }
+
+    @Timeout(5)
+    def 'test SECONDLY rule whose interval never reaches BYMINUTE has no dates'() {
+        given: 'a rule for 30 minutes past the hour whose increments stay on the hour'
+        Recur<LocalDateTime> recur = ['FREQ=SECONDLY;INTERVAL=3600;BYMINUTE=30']
+        def seed = LocalDateTime.of(2026, 1, 1, 9, 0)
+
+        expect: 'the search ends without a date'
+        recur.getDates(seed, seed.plusYears(5)) == []
+        recur.getNextDate(seed, seed) == null
+    }
+
+    @Unroll
     def 'test sub-daily rule with no matching day has no dates: #rule'() {
         given: 'a recurrence rule'
         Recur<LocalDateTime> recur = [rule]
