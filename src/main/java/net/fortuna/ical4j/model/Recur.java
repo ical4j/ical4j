@@ -401,6 +401,7 @@ public class Recur<T extends Temporal> implements Serializable {
 
     // the BY* values that skipExcludedHours compares candidates with, without duplicates (see initRules)..
     private transient @Nullable Set<Integer> limitHours;
+    private transient @Nullable Set<Integer> limitMinutes;
     private transient @Nullable Set<Integer> limitMonths;
     private transient @Nullable Set<DayOfWeek> limitDays;
 
@@ -1082,7 +1083,7 @@ public class Recur<T extends Temporal> implements Serializable {
     }
 
     /**
-     * The days and hours {@link #skipExcludedHours} may scan before a search finds a date. A budget per search, not per
+     * The days, hours and minutes {@link #skipExcludedHours} may scan before a search finds a date. A budget per search, not per
      * call, bounds rules whose interval never reaches a BYHOUR value.
      */
     static final int SKIP_BUDGET = 366 * 8 * 24;
@@ -1092,7 +1093,8 @@ public class Recur<T extends Temporal> implements Serializable {
      * BYDAY and BYHOUR limit an HOURLY, MINUTELY or SECONDLY rule to some hours of some days, and the increments
      * between two of those hours can be more than the search steps through one at a time (thousands of them, against
      * a limit of {@link #getMaxIncrementCount()}). When the candidate is not in such an hour, this is the first
-     * increment that is, instead of the next increment. A DAILY rule is limited to some days in the same way, such as
+     * increment that is, instead of the next increment. BYMINUTE limits a SECONDLY rule to some minutes of those hours
+     * in the same way. A DAILY rule is limited to some days in the same way, such as
      * 29 February, but BYHOUR expands its days.
      *
      * @param seed       the start date of the first instance of this recurrence
@@ -1104,7 +1106,8 @@ public class Recur<T extends Temporal> implements Serializable {
     long skipExcludedHours(final T seed, final T candidate, final long multiplier, final AtomicInteger budget) {
         final boolean daily = frequency == Frequency.DAILY;
         if (!(daily || isSubDaily()) || rscale != null || (dayList.isEmpty() && monthList.isEmpty()
-                && (daily || hourList.isEmpty()) && monthDayList.isEmpty() && yearDayList.isEmpty())
+                && (daily || hourList.isEmpty()) && monthDayList.isEmpty() && yearDayList.isEmpty()
+                && Objects.requireNonNull(limitMinutes).isEmpty())
                 || !(daily || candidate.isSupported(ChronoField.NANO_OF_DAY))
                 || !candidate.isSupported(ChronoField.DAY_OF_WEEK)
                 || !candidate.isSupported(ChronoField.MONTH_OF_YEAR)) {
@@ -1127,6 +1130,10 @@ public class Recur<T extends Temporal> implements Serializable {
                 // add the rest of the hour: setting its start would repeat an hour that a 30 minute DST overlap splits
                 limited = limited.plus(
                         3_600_000_000_000L - limited.getLong(ChronoField.NANO_OF_DAY) % 3_600_000_000_000L, ChronoUnit.NANOS);
+            } else if (!daily && !isLimitedMinute(limited)) {
+                dayFound = true;
+                limited = limited.plus(
+                        60_000_000_000L - limited.getLong(ChronoField.NANO_OF_DAY) % 60_000_000_000L, ChronoUnit.NANOS);
             } else {
                 if (i == 0) {
                     return multiplier;
@@ -1158,6 +1165,11 @@ public class Recur<T extends Temporal> implements Serializable {
     private boolean isLimitedHour(final Temporal date) {
         final Set<Integer> hours = Objects.requireNonNull(limitHours);
         return hours.isEmpty() || hours.contains(date.get(ChronoField.HOUR_OF_DAY));
+    }
+
+    private boolean isLimitedMinute(final Temporal date) {
+        final Set<Integer> minutes = Objects.requireNonNull(limitMinutes);
+        return minutes.isEmpty() || minutes.contains(date.get(ChronoField.MINUTE_OF_HOUR));
     }
 
     /**
@@ -1488,6 +1500,8 @@ public class Recur<T extends Temporal> implements Serializable {
         limitMonths = monthList.stream().map(Month::getMonthOfYear).collect(Collectors.toSet());
         limitDays = dayList.stream().map(WeekDay::getDayOfWeek).collect(Collectors.toSet());
         limitHours = new HashSet<>(hourList);
+        // BYMINUTE also limits a MINUTELY rule, but never excludes more than 59 increments of it
+        limitMinutes = frequency == Frequency.SECONDLY ? new HashSet<>(minuteList) : Set.of();
     }
 
     private static <E> List<E> distinct(final List<E> values) {
