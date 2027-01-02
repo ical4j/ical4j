@@ -1,5 +1,6 @@
 package net.fortuna.ical4j.model
 
+import net.fortuna.ical4j.util.CompatibilityHints
 import net.fortuna.ical4j.util.Dates
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -34,5 +35,43 @@ class WeekDaySpec extends Specification {
         '+2fr'            | '2fr'
         '-3SA'            | '-3SA'
         'Su'            | 'Su'
+        '53MO'          | '53MO'
+        '-53MO'         | '-53MO'
+    }
+
+    @Unroll
+    def 'assert parsing weekday value with an out-of-range offset [#weekdayString] is rejected'() {
+        when: 'a weekday with an offset outside the ordwk range of RFC 5545 section 3.3.10 is parsed'
+        new WeekDay(weekdayString)
+
+        then: 'it is rejected, rather than being read as a plain weekday or never matching'
+        thrown(IllegalArgumentException)
+
+        where:
+        weekdayString << ['0MO', '+0MO', '-0MO', '54MO', '-54MO', '999MO']
+    }
+
+    def 'assert an out-of-range BYDAY offset is accepted under relaxed parsing'() {
+        given: 'relaxed parsing is enabled'
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, true)
+
+        expect: 'zero is read as the plain weekday, as before'
+        new WeekDay('0SU').offset == 0
+        new WeekDay('0SU').toString() == 'SU'
+        new Recur('FREQ=YEARLY;BYMONTH=6;BYDAY=0SU').dayList*.toString() == ['SU']
+
+        cleanup:
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, false)
+    }
+
+    def 'assert a recurrence rule with an out-of-range BYDAY offset is rejected'() {
+        when:
+        new Recur(rule)
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        rule << ['FREQ=MONTHLY;BYDAY=0MO', 'FREQ=YEARLY;BYDAY=54MO']
     }
 }
