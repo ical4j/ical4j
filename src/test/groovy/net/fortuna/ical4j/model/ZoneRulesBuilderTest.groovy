@@ -1,6 +1,7 @@
 package net.fortuna.ical4j.model
 
 import net.fortuna.ical4j.data.CalendarBuilder
+import net.fortuna.ical4j.data.ParserException
 import net.fortuna.ical4j.util.CompatibilityHints
 import spock.lang.Shared
 import spock.lang.Specification
@@ -579,6 +580,43 @@ END:VCALENDAR"""
         '20250101T020000' | 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29'
         '20250131T020000' | 'FREQ=YEARLY;BYMONTH=6'
         '20250101T020000' | 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;BYDAY=SU'
+    }
+
+    def 'an observance RRULE with BYDAY=0SU builds rules under relaxed parsing and is rejected strictly'() {
+        given: 'a VTIMEZONE whose observance rule has a zero BYDAY offset'
+        def cal = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ical4j//test//EN
+BEGIN:VTIMEZONE
+TZID:X-Fuzz/2
+BEGIN:STANDARD
+DTSTART:19960331T020000
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+RRULE:FREQ=YEARLY;BYMONTH=6;BYDAY=0SU
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR"""
+
+        when: 'the calendar is parsed strictly'
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, false)
+        new CalendarBuilder().build(new StringReader(cal))
+
+        then: 'the out-of-range offset is rejected'
+        thrown(ParserException)
+
+        when: 'the calendar is parsed with relaxed parsing'
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, true)
+        def calendar = new CalendarBuilder().build(new StringReader(cal))
+        def zonerules = new ZoneRulesBuilder().vTimeZone(calendar.getComponent('VTIMEZONE').get()).build()
+
+        then: 'zero is read as the plain weekday and future years resolve'
+        (2027..2040).every { year ->
+            zonerules.getOffset(Instant.parse("${year}-12-01T00:00:00Z")) == ZoneOffset.ofHours(1)
+        }
+
+        cleanup:
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, false)
     }
 
     @Timeout(10)

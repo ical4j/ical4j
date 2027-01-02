@@ -308,8 +308,9 @@ END:VCALENDAR
 
     @Timeout(20)
     def 'the time to search does not depend on the number of BYDAY values'() {
-        given: 'weeks that no year or month has'
-        def days = (60..<20060).collect { "${it}MO" }.join(',')
+        given: 'weeks that no year or month has, within the ordwk range the rule allows'
+        def offsets = frequency == 'MONTHLY' ? (6..53).toList() : [52, 53, -52, -53]
+        def days = (0..<20000).collect { "${offsets[it % offsets.size()]}MO" }.join(',')
         def seed = LocalDate.of(2025, 1, 1)
 
         expect:

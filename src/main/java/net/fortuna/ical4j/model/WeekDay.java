@@ -31,6 +31,7 @@
  */
 package net.fortuna.ical4j.model;
 
+import net.fortuna.ical4j.util.CompatibilityHints;
 import net.fortuna.ical4j.util.Enums;
 import net.fortuna.ical4j.util.Numbers;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
@@ -110,7 +111,11 @@ public class WeekDay implements Serializable {
             // rewrite it to "MO" (every Monday), and an offset above 53 can never match, so the
             // rule would silently produce no dates. Every other BYxxx list rejects out-of-range
             // values when it is parsed (e.g. BYWEEKNO=54, BYMONTHDAY=0)..
-            if (offset == 0 || offset > 53 || offset < -53) {
+            // relaxed parsing keeps the historical reading (0 as the plain weekday, an
+            // offset above 53 as a week that never occurs) so that one bad observance
+            // in a calendar does not lose the whole calendar..
+            if ((offset == 0 || offset > 53 || offset < -53)
+                    && !CompatibilityHints.isHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING)) {
                 throw new IllegalArgumentException("Invalid BYDAY value: [" + value
                         + "] - offset must be between -53 and 53, excluding zero");
             }

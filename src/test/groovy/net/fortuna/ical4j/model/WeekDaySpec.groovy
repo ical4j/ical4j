@@ -1,5 +1,6 @@
 package net.fortuna.ical4j.model
 
+import net.fortuna.ical4j.util.CompatibilityHints
 import net.fortuna.ical4j.util.Dates
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -48,6 +49,19 @@ class WeekDaySpec extends Specification {
 
         where:
         weekdayString << ['0MO', '+0MO', '-0MO', '54MO', '-54MO', '999MO']
+    }
+
+    def 'assert an out-of-range BYDAY offset is accepted under relaxed parsing'() {
+        given: 'relaxed parsing is enabled'
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, true)
+
+        expect: 'zero is read as the plain weekday, as before'
+        new WeekDay('0SU').offset == 0
+        new WeekDay('0SU').toString() == 'SU'
+        new Recur('FREQ=YEARLY;BYMONTH=6;BYDAY=0SU').dayList*.toString() == ['SU']
+
+        cleanup:
+        CompatibilityHints.setHintEnabled(CompatibilityHints.KEY_RELAXED_PARSING, false)
     }
 
     def 'assert a recurrence rule with an out-of-range BYDAY offset is rejected'() {
